@@ -1,0 +1,10 @@
+# Stale snapshots / editor backups / logs — git is the history now
+Archive.zip
+*.bak
+*.log
+
+# Never commit device-private data or Amazon binaries
+local/
+*.bin
+*.img
+*.zip
