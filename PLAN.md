@@ -226,7 +226,18 @@ Study findings 2026-12-16, from the saved bootloader-chain dumps in the
 - It must support what BiscuitService's `twrp-update.sh` uses:
   `twrp install`, `twrp wipe`, the slot switch, the log at
   `/data/biscuit-ota/twrp.log`.
-- The unlock keeps it in the partition that the image never writes.
+- **TWRP is headless** on these screenless devices — no touch GUI. It is driven
+  by `adb shell` (a root shell over USB), OpenRecoveryScript
+  (`/cache/recovery/openrecoveryscript`, auto-executed on boot), and the `twrp`
+  CLI (`twrp install`/`wipe`/`backup`). BiscuitService writes the script and
+  reboots to recovery; TWRP installs into the inactive A/B slot and reboots.
+  The reference `re-cupcake.md` calls the installer mode `twrp-ab`.
+- **TWRP lives in `swdl`, not a `recovery` partition.** Neither lidar nor
+  cupcake has a GPT entry named `recovery` (their GPT is kb, dkb, lk_a, tee1,
+  lk_b, tee2, expdb, misc, persist, boot_a, boot_b, swdl, system_a, system_b,
+  cache, userdata). The unlock's `fastboot flash recovery twrp.img` targets
+  the LK's `recovery` name, which maps to the 32 MB `swdl` partition — the one
+  partition the LineageOS image never writes, so TWRP survives every OTA.
 - Done when: `adb reboot recovery` reaches TWRP and `twrp install` of a test
   zip works into either slot.
 
