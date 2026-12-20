@@ -51,6 +51,14 @@ sensor, and line out.
 > `check_part_overlapped`) and swaps Kaeru (`expdb`) into DRAM over stock LK.
 > The section below is kept as the original planning record. Next step: TWRP
 > (step 2).
+>
+> **Update 2026-12-20:** a swdl recovery image loads via the Kaeru recovery
+> hand-off but boot-loops (~66 s WDT reset) because that hand-off leaves the
+> watchdog armed; a userspace watchdogd fix did not hold. **TWRP is not actually
+> needed** — A/B OTA updates use `update_engine` (no recovery), and the one-time
+> initial flash can use unlocked fastboot or the test-boot bridge. Full
+> diagnosis + LK RE + the optional Kaeru fix are in
+> [RECOVERY-FINDINGS.md](RECOVERY-FINDINGS.md).
 
 Every boot of our kernel so far went through BootROM over USB: a patched LK
 runs from DRAM and skips Amazon's boot image check (`amzn_image_verify`) for
