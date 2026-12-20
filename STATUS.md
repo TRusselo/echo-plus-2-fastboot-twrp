@@ -1,12 +1,14 @@
 # Echo Plus 2nd Generation (`lidar`) Port Status & Progress
 
-> **Updated:** 2026-12-19 UTC (replaces the 2026-12-18 snapshot)
-> **Status:** Unlock chain is flashed and BootROM-verified, but the **`tee1`
-> (Koboreru) payload is a diagnostic build that never loads Kaeru** — it
-> enters USBDL instead, which is why the last ~10 test builds all stall with
-> "no lights". Kaeru's addresses are fully audited and its binary is ready; the
-> remaining work is re-opening the tee1 gate. See
-> [`UNLOCK-PLAN.md`](UNLOCK-PLAN.md).
+> **Updated:** 2026-12-20 UTC (replaces the 2026-12-19 snapshot)
+> **Status:** tee1 gate re-opened. Two fixes landed in `amonet-koboreru`:
+> (1) `LK_PART_NAME "nonexistent_diag"` → `"expdb"`, and (2) **all** preloader
+> addresses re-derived — the lidar preloader is the **cupcake** build, not the
+> donut build the addresses were copied from. `devices/lidar.h`/`lidar.c` now
+> mirror `cupcake.h`/`cupcake.c` (verified by disassembly). Next: rebuild
+> `tee-payload-lidar.img`, reflash `tee1` only, cold boot and read the LED
+> markers (1…9 white → rainbow = fastboot). See [`TEE1-AUDIT.md`](TEE1-AUDIT.md)
+> and [`UNLOCK-PLAN.md`](UNLOCK-PLAN.md).
 
 ---
 
@@ -125,8 +127,8 @@ Unlocked Fastboot (Cold-Boot Persistent)
 
 ## 4. Next Step
 
-1. In `amonet-koboreru/devices/lidar.h`: set `LK_PART_NAME "expdb"`.
-2. Audit the preloader addresses in `devices/lidar.h` against the 2019-preloader disassembly (prologue-anchored), and re-enable the two commented-out patches with correct targets.
+1. ~~In `amonet-koboreru/devices/lidar.h`: set `LK_PART_NAME "expdb"`.~~ ✅ done (`4c55aea`)
+2. ~~Audit the preloader addresses in `devices/lidar.h` against the 2019-preloader disassembly, and re-enable the two commented-out patches with correct targets.~~ ✅ done — lidar preloader identified as the **cupcake** build; `lidar.h`/`lidar.c` now mirror `cupcake.h`/`cupcake.c` (`27df686`). All addresses/patch targets verified by disassembly (see `TEE1-AUDIT.md`).
 3. Rebuild `tee-payload-lidar.img`, reflash `tee1` only, cold boot.
 4. Expected: white LEDs count up 1…9 → rainbow sweep = fastboot reached.
 5. Optional (parallel): bring up lidar UART to replace guess-and-flash with a boot log.
