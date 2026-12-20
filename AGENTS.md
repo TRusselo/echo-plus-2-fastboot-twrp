@@ -60,8 +60,11 @@ shows up as USB id **`0e8d:0003`** (`lsusb | grep 0e8d`) when in BootROM/DA.
 The Echo is **A/B** (slots `boot_a`/`boot_b`, `system_a`/`system_b`). Amazon's
 LK (little kernel, the bootloader) verifies the boot image signature
 (`amzn_image_verify`) on a normal cold boot, so only Amazon-signed kernels boot
-on their own. There is **no persistent unlock yet** — that is the project's
-critical-path blocker (PLAN.md steps 1–2).
+on their own. **Persistent unlock is now done** (2026-12-20): a self-built
+TEE-stage exploit chain — Koboreru in `tee1` + Kaeru in `expdb` under a 2019
+Amazon-signed preloader — makes a cold boot reach unlocked fastboot (rainbow).
+See [STATUS.md](STATUS.md) and [UNLOCK-PLAN.md](UNLOCK-PLAN.md). The next
+critical-path step is TWRP (PLAN.md step 2).
 
 How a kernel is tested today, all from the `echo-plus-2-root` worktree (paths
 below), never touching the active slot:
@@ -155,9 +158,15 @@ absolute paths) for the LK bridge; MTKClient pinned at a fixed commit in
 - Known kernel follow-up for `v0.1.1`: the template's sensor HAL reads
   `in_illuminance0_input`; our TSL2540 driver names it `in_illuminance_input`
   (make the channel indexed).
-- **OS: not started.** No tree, no device port, no unlock, no TWRP.
-- **Unlock decided: on this (new) unit**, after the full backup above (done)
-  and a tested BootROM restore (not done yet).
+- **Persistent unlock: DONE and hardware-verified (2026-12-20).** On this (new)
+  unit, after the full backup above, a self-built Koboreru(`tee1`) + Kaeru
+  (`expdb`) + 2019-preloader(`boot0`) chain was flashed over BootROM
+  (read-back verified) and cold-boots to unlocked fastboot (rainbow,
+  `kaeru-version 2.0.0`, `product LIDAR`). Stock `boot0`/`tee1`/`expdb` are
+  preserved in the backup; the BootROM restore path is verified. Details in
+  [STATUS.md](STATUS.md) / [UNLOCK-PLAN.md](UNLOCK-PLAN.md).
+- **OS: not started.** No tree, no device port, no TWRP yet (TWRP is PLAN.md
+  step 2, the next step now that fastboot is reachable).
 
 ## Rules and cautions (carry these forward)
 

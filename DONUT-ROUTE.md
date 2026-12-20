@@ -1,20 +1,27 @@
-# Unlock attempts for lidar — two paths, both stalled (retrospective)
+# Unlock for lidar — the patched-LK route (retrospective)
 
-> Status (2026-12-17): **no working persistent unlock yet.** Two paths were
-> tried — our own **donut/amonet-style patched-chain route** (this document's
-> original subject), and **[davidwatters/echo-plus-2-unlock](https://github.com/davidwatters/echo-plus-2-unlock)**.
-> Neither reaches a usable fastboot on this unit. The device has been **restored
-> to stock**. This file records what each path was, exactly where each stalled,
-> and the corrected technical findings, so the next attempt starts from facts.
+> Status (2026-12-20): **persistent unlock achieved** — but by the TEE-stage
+> route, **not** the in-place patched-LK route this document describes. A cold
+> boot now reaches unlocked fastboot (rainbow), `kaeru-version 2.0.0`,
+> `product LIDAR`. See **[STATUS.md](STATUS.md)** and
+> **[UNLOCK-PLAN.md](UNLOCK-PLAN.md)** for the chain that works and how it was
+> built. This file is kept as the record of the route we tried first and why we
+> abandoned it.
 >
-> **Bottom line up front:** the lidar preloader (both the stock 2023 one and the
-> 2019 one davidwatters ships) **verifies LK**, so no patched-LK route works.
-> The only viable avenue is a **TEE-stage exploit** (amonet/Koboreru hijacking
-> the `tee1`/ATF stage). davidwatters' kit does exactly that but its TEE→Kaeru
-> "stage 2" hand-off does not complete on our unit, and its two load-bearing
-> binaries have **no published source**. The real upstream is **R0rt1z2**
-> ([kaeru](https://github.com/R0rt1z2/kaeru), [kamakiri](https://github.com/R0rt1z2/kamakiri),
-> amonet/Koboreru), who is active and reachable — not davidwatters, who is not.
+> **Bottom line up front:** patching LK (or the preloader) **in place** is a
+> dead end on lidar — the preloader RSA-verifies ATF/TEE/LK (`VERIFY_LK`) and
+> the BootROM verifies the preloader's own signature, so nothing in that chain
+> can be modified and still boot, and we have no Amazon key to re-sign with. The
+> unlock that worked is a **TEE-stage exploit**, self-built from R0rt1z2's
+> upstream: a **Koboreru** payload in `tee1` (from
+> [amonet-koboreru](https://github.com/R0rt1z2/amonet-koboreru)) hijacks the
+> preloader in SRAM and swaps **Kaeru** (in `expdb`, from
+> [kaeru](https://github.com/R0rt1z2/kaeru)) into DRAM over the stock LK, under
+> a **2019 Amazon-signed preloader** (`boot0`). The 2019 preloader is used
+> because its `check_part_overlapped` is **exploitable**, not because it skips
+> any verification — it verifies LK just like the 2023 one. The real upstream is
+> **R0rt1z2** (amonet-koboreru, kaeru,
+> [kamakiri](https://github.com/R0rt1z2/kamakiri)), not davidwatters.
 
 ## Context
 
@@ -103,30 +110,46 @@ In short: patching the preloader *in place* is impossible because the BootROM
 checks its signature; and the amonet-style escape hatch (downgrade to an old,
 unpatched-but-unsigned-checking preloader) had no source image on lidar.
 
-## Why we pivoted to davidwatters
+## Why we pivoted to the TEE-stage route
 
-[davidwatters/echo-plus-2-unlock](https://github.com/davidwatters/echo-plus-2-unlock)
-(v0.2.1) solves exactly the blocker the donut route hit, by supplying the missing
-piece — a **preserved 2019 lidar preloader**:
+The missing piece the patched-LK route lacked was a **preserved 2019 lidar
+preloader**. [davidwatters/echo-plus-2-unlock](https://github.com/davidwatters/echo-plus-2-unlock)
+(v0.2.1) pointed at the right parts — that 2019 `boot0`, a Koboreru `tee1`, a
+Kaeru `expdb` — but its two load-bearing binaries ship **with no source**, and
+on our unit its prebuilt chain never reached fastboot. So we **built the chain
+ourselves** from R0rt1z2's upstream (amonet-koboreru + kaeru) and used it as the
+reference for the parts, not the parts themselves.
 
-- It is **still Amazon-signed**, so the BootROM accepts it.
-- Being from 2019, it **predates the `VERIFY_LK` check**, so it does not reject
-  the rest of the chain.
+How the working route actually unlocks (full detail in [STATUS.md](STATUS.md)):
+
+- The **2019 preloader** (`boot0`) is **still Amazon-signed**, so the BootROM
+  accepts it — and it **still verifies LK**. It is used because its
+  `check_part_overlapped` is **exploitable** by Koboreru, not because it skips
+  any check. (Earlier drafts of this file claimed it "predates `VERIFY_LK`" —
+  that was wrong.)
 - Fastboot comes from the **Koboreru loader (in `tee1`) → Kaeru (in `expdb`)**
-  chain, not from patching LK — so nothing is modified that the BootROM or the
-  preloader verifies.
+  chain: Koboreru runs with preloader privilege, patches the preloader in SRAM
+  to allow unsigned DAs, and `bldr_load_part("expdb", …, 0x41E00000)` overwrites
+  stock LK in DRAM with Kaeru. Nothing the BootROM or preloader *verifies on
+  disk* is modified; the swap happens in RAM after verification.
 
-Decision (2026-12-17): use the v0.2.1 kit instead of the patched-preloader write.
-That is the path we are on now; it installs cleanly (`ALL THREE TARGETS
-VERIFIED`) and reaches unlocked Kaeru fastboot.
+Two bugs in our own build stood between "installs cleanly" and "reaches
+fastboot", both found and fixed on 2026-12-19/20: `LK_PART_NAME` was set to a
+diagnostic `"nonexistent_diag"` (must be `"expdb"`), and the preloader/Kaeru
+function addresses were anchored off-prologue — the lidar preloader is the
+**cupcake** MT8516 build, not donut. With both fixed, the corrected `tee1`
+cold-boots to rainbow fastboot (verified on hardware 2026-12-20).
 
 ## What survived the pivot
 
 - The **boot-chain reverse-engineering** (verification split, patch locations,
   partition map, IDME preservation rule) — still accurate and used throughout.
 - The **harness tooling** `dump_full.py` / `restore_full.py` / `capture.py` —
-  used to restore the unit to stock before the kit install.
-- The **full eMMC backup** and the **restore procedure** — the recovery path.
+  the read/write/verify path over BootROM, reused to flash the unlock chain and
+  as the stock-restore recovery path if a flash ever goes wrong.
+- The **full eMMC backup** and the **restore procedure** — the recovery path
+  (the device is currently unlocked, not restored; stock boot0/tee1/expdb are
+  all preserved in the backup).
 - The **rule set**: never write boot_a / LK / preloader on the new unit except
   the deliberate unlock, with per-write go-ahead; mount stock system read-only;
   keep private data (ME_ID, serials, `/proc/cmdline`) out of any repo.

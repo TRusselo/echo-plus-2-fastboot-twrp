@@ -42,6 +42,16 @@ sensor, and line out.
 
 ## The blocker: lidar has no persistent unlock
 
+> ✅ **RESOLVED (2026-12-20) — see [STATUS.md](STATUS.md).** A persistent unlock
+> is flashed and hardware-verified: cold boot → unlocked fastboot (rainbow),
+> `kaeru-version 2.0.0`. It is **not** the patched-LK/"downgraded preloader
+> without the LK check" recipe sketched below — that premise is wrong (the 2019
+> preloader still verifies LK). The working route is a TEE-stage exploit:
+> Koboreru in `tee1` hijacks the 2019 preloader in SRAM (via an exploitable
+> `check_part_overlapped`) and swaps Kaeru (`expdb`) into DRAM over stock LK.
+> The section below is kept as the original planning record. Next step: TWRP
+> (step 2).
+
 Every boot of our kernel so far went through BootROM over USB: a patched LK
 runs from DRAM and skips Amazon's boot image check (`amzn_image_verify`) for
 that one boot. On a normal cold boot, LK checks the signature and only
