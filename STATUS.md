@@ -1,14 +1,15 @@
 # Echo Plus 2nd Generation (`lidar`) Port Status & Progress
 
 > **Updated:** 2026-12-20 UTC (replaces the 2026-12-19 snapshot)
-> **Status:** tee1 gate re-opened. Two fixes landed in `amonet-koboreru`:
+> **Status:** ✅ **Persistent unlock complete and verified on hardware.**
+> The corrected `tee1` (Koboreru) payload was flashed and the device cold-boots
+> to unlocked fastboot (rainbow). Two fixes landed in `amonet-koboreru`:
 > (1) `LK_PART_NAME "nonexistent_diag"` → `"expdb"`, and (2) **all** preloader
 > addresses re-derived — the lidar preloader is the **cupcake** build, not the
-> donut build the addresses were copied from. `devices/lidar.h`/`lidar.c` now
-> mirror `cupcake.h`/`cupcake.c` (verified by disassembly). Next: rebuild
-> `tee-payload-lidar.img`, reflash `tee1` only, cold boot and read the LED
-> markers (1…9 white → rainbow = fastboot). See [`TEE1-AUDIT.md`](TEE1-AUDIT.md)
-> and [`UNLOCK-PLAN.md`](UNLOCK-PLAN.md).
+> donut build. `tee1` was reflashed (7 sectors changed, read-back verified) and
+> the cold boot reached **rainbow = fastboot** (`kaeru-version 2.0.0`,
+> `product LIDAR`). See [`TEE1-AUDIT.md`](TEE1-AUDIT.md) and
+> [`UNLOCK-PLAN.md`](UNLOCK-PLAN.md).
 
 ---
 
@@ -16,7 +17,32 @@
 
 - **Kernel (`TRusselo/echo-plus-2-lineageos-kernel`):** Complete (`v0.1.0`), hardware-verified (audio, 7-mic TDM, buttons, Wi-Fi, Bluetooth, Zigbee router joining Z2M).
 - **Firmware / Safety:** Full eMMC backup verified on Unraid. BootROM brick recovery path verified.
-- **Persistent Unlock:** 100% open-source, reproducible build based on R0rt1z2's upstream `amonet-koboreru` (tee1) and `kaeru` (expdb), plus a 2019 Amazon-signed preloader (boot0).
+- **Persistent Unlock:** ✅ **DONE and verified** (2026-12-20). 100% open-source, reproducible build based on R0rt1z2's upstream `amonet-koboreru` (tee1) and `kaeru` (expdb), plus a 2019 Amazon-signed preloader (boot0). A cold boot reaches unlocked fastboot (rainbow).
+
+### ✅ Resolved: unlock confirmed on hardware (2026-12-20)
+
+The corrected `tee1` was flashed and the full chain cold-boots to fastboot:
+
+- **Flash (2026-12-20, ~21 min over BootROM/Kamakiri):** `tee1` reflashed with
+  `tee-payload-lidar.img` (SHA-256 `188d732d…`). Only **7/10240 sectors**
+  changed (the corrected addresses + `LK_PART_NAME` string), all written and
+  read-back verified. `expdb` (Kaeru `9f2b9148…`) and `misc`
+  (`FASTBOOT_PLEASE`) verified unchanged; `boot0` (2019 preloader) already
+  correct and skipped.
+- **Boot result:** cold boot → white LEDs 1…9 → **rainbow = fastboot**.
+  `fastboot devices` enumerates the device.
+- **`fastboot getvar all` confirms:** `product: LIDAR`,
+  `pl_build_desc: 2b6f82c-20190926_195940` (the 2019 lidar preloader),
+  `kaeru-version: 2.0.0-g14af1c2-dirty` (custom LK running),
+  `antirback_*_version: 0xffff` (anti-rollback pinned), `secure: yes` +
+  `unlock_status: false` (signature bypass, not an official flag flip —
+  expected), `current-slot: a`, `slot-count: 2`, `boot-reason: BCB` (forced by
+  `misc=FASTBOOT_PLEASE`). (`serialno`/`tu_code`/`unlock_code` withheld —
+  private, per repo rules.)
+
+This closes PLAN.md step 1 — the "no persistent unlock" blocker. The analysis
+below is retained as the historical record of how the two bugs were found and
+fixed.
 
 ### Decisive finding (2026-12-19)
 
@@ -103,9 +129,9 @@ Kaeru in DRAM (0x41E00000)
 Unlocked Fastboot (Cold-Boot Persistent)
 ```
 
-> **⚠️ Current gap:** step 3b currently runs with `LK_PART_NAME =
-> "nonexistent_diag"`, so the `bldr_load_part` fails and Koboreru enters USBDL
-> instead of reaching Kaeru.
+> **✅ Resolved (2026-12-20):** step 3b now runs with `LK_PART_NAME = "expdb"`
+> and the corrected preloader addresses, so `bldr_load_part` loads Kaeru and
+> the chain reaches fastboot (verified on hardware).
 
 ---
 
@@ -120,17 +146,27 @@ Unlocked Fastboot (Cold-Boot Persistent)
 ### Attempt 3 (2026-12-19):
 - Audited **every** function entry point in `mt8516-lidar.h` *and* `lidar_defconfig` against `lk_a.bin` disassembly; corrected the 3 crash entries plus 7 more; rebuilt (`9f2b9148…`); added LED-marker instrumentation to `board-lidar.c`.
 
-### Attempt 4+ (2026-12-19, current):
+### Attempt 4+ (2026-12-19):
 - Flashed (19:36 run: expdb/tee1/misc already correct, boot0 2 sectors written). Cold boots stall at `0e8d:2000` → no lights. **Cause: tee1 is the diagnostic build (`LK_PART_NAME "nonexistent_diag"`), not a Kaeru failure.**
+
+### Attempt 5 (2026-12-20): ✅ SUCCESS — fastboot reached
+
+- Rebuilt `tee-payload-lidar.img` (SHA-256 `188d732d…`) with `LK_PART_NAME
+  "expdb"` + cupcake-verified addresses (the `27df686` fix). Reflashed `tee1`
+  only: 7/10240 sectors changed, all read-back verified; expdb/misc verified
+  unchanged; boot0 already correct (skipped).
+- Cold boot: white LEDs 1…9 → **rainbow = fastboot**. `fastboot devices`
+  enumerates; `getvar` shows `kaeru-version 2.0.0`, `product LIDAR`.
 
 ---
 
 ## 4. Next Step
 
-1. ~~In `amonet-koboreru/devices/lidar.h`: set `LK_PART_NAME "expdb"`.~~ ✅ done (`4c55aea`)
-2. ~~Audit the preloader addresses in `devices/lidar.h` against the 2019-preloader disassembly, and re-enable the two commented-out patches with correct targets.~~ ✅ done — lidar preloader identified as the **cupcake** build; `lidar.h`/`lidar.c` now mirror `cupcake.h`/`cupcake.c` (`27df686`). All addresses/patch targets verified by disassembly (see `TEE1-AUDIT.md`).
-3. Rebuild `tee-payload-lidar.img`, reflash `tee1` only, cold boot.
-4. Expected: white LEDs count up 1…9 → rainbow sweep = fastboot reached.
-5. Optional (parallel): bring up lidar UART to replace guess-and-flash with a boot log.
+Unlock is done. The path forward is the OS port:
 
-Full plan: [`UNLOCK-PLAN.md`](UNLOCK-PLAN.md).
+1. ~~Persistent unlock.~~ ✅ **DONE (2026-12-20)** — cold boot reaches unlocked fastboot.
+2. **TWRP for lidar** (PLAN.md step 2) — from the donut TWRP device tree.
+3. **OS port** (PLAN.md steps 3–5) — fork `jxlarrea/lineageos-echo-kiosk-satellite`, bring up `sources/device/amazon/lidar` from donut.
+4. Optional: lidar UART — mostly moot for the unlock now, still useful for kernel/boot bring-up of LineageOS.
+
+Full plan: [`UNLOCK-PLAN.md`](UNLOCK-PLAN.md) (complete) and [`PLAN.md`](PLAN.md).

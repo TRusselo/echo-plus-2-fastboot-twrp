@@ -64,10 +64,13 @@ File `0xB00` (in `lidar_2019_preloader_downgrade_boot0.bin`) → runtime
   calls `part_get` (`0x00213b28`); `0x00218578` (`usbdl_verify_da`) compares a
   flag against `0x11`/`0x22`.
 
-## Remaining work
+## Result (2026-12-20): ✅ confirmed on hardware
 
-1. Rebuild `tee-payload-lidar.img` and reflash `tee1` only.
-2. Cold boot; read LED markers (1…9 white then rainbow = fastboot).
-3. Re-verify the two data addresses that were never independently confirmed
-   (`BDEV_ADDR 0x00102A28`, `TEE_SECMEM_SIZE_ADDR 0x00109530`) — they come
-   straight from cupcake and should be right, but only a boot confirms them.
+1. Rebuilt `tee-payload-lidar.img` (SHA-256 `188d732d…`) and reflashed `tee1`
+   only — 7/10240 sectors changed (the corrected addresses + `LK_PART_NAME`),
+   all written and read-back verified.
+2. Cold boot reached **rainbow = fastboot** (`kaeru-version 2.0.0`,
+   `product LIDAR`), after the 1…9 white LED markers.
+3. The two data addresses previously unconfirmed by disassembly are now
+   **confirmed by the successful boot**: `BDEV_ADDR 0x00102A28` and
+   `TEE_SECMEM_SIZE_ADDR 0x00109530`. No further address work is needed.

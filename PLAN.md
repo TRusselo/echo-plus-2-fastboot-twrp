@@ -7,10 +7,11 @@ Home Assistant's **Firmware** entity and Kiosk Satellite's remote admin offer
 each new release, and one click downloads and installs it from **our**
 repository's releases.
 
-Status, 2026-12-16: the kernel is done and released
+Status, 2026-12-20: the kernel is done and released
 ([echo-plus-2-lineageos-kernel v0.1.0](https://github.com/TRusselo/echo-plus-2-lineageos-kernel/releases/tag/v0.1.0)).
 Speaker, line out, 7 mics, buttons, Wi-Fi, Bluetooth (`/dev/stpbt`), Zigbee
-router, light sensor all work on it from a BootROM test boot.
+router, light sensor all work on it from a BootROM test boot. **The persistent
+unlock (step 1) is done and verified — a cold boot reaches unlocked fastboot.**
 
 ## What the template actually does
 
@@ -57,7 +58,13 @@ the new unit. **This needs your decision** (see Decisions).
 
 ## Steps
 
-### 1. Persistent unlock for lidar (blocker, needs your decision)
+### 1. Persistent unlock for lidar ✅ DONE (2026-12-20)
+
+> **Resolved.** The unlock shipped via R0rt1z2's `amonet-koboreru` (tee1) +
+> `kaeru` (expdb) + a 2019 Amazon-signed preloader (boot0). `tee1` was
+> reflashed with the corrected payload (cupcake-verified addresses) and a cold
+> boot reaches unlocked fastboot. See `STATUS.md` and `TEE1-AUDIT.md` for the
+> detail. The findings below are kept as the record of the analysis.
 
 Study findings 2026-12-16, from the saved bootloader-chain dumps in the
 `echo-plus-2-root` worktree (`local/device/preloader-from-sram.bin`,
@@ -344,7 +351,7 @@ Port donut's tree, then change what lidar has differently:
 
 ## Order
 
-1 → 2 are the critical path (nothing boots on its own without them). 3, 4
-and 8's unlock/connect docs can start now in parallel. 5 needs 1-2 to test
-on the device, but can be written and built before. 6 and 7 after the first
+~~1~~ is done (unlock verified, 2026-12-20). 2 is now the critical path. 3, 4
+and 8's unlock/connect docs can start now in parallel. 5 needs 2 to test on
+the device, but can be written and built before. 6 and 7 after the first
 image boots. 9 last.

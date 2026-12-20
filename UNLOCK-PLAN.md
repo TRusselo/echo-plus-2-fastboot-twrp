@@ -1,9 +1,12 @@
 # Unlock — path forward (2026-12-19)
 
+> ✅ **COMPLETE (2026-12-20).** The chain is flashed and verified on hardware:
+> a cold boot reaches **rainbow = fastboot**. The plan below is kept as the
+> historical record of how it was executed.
+>
 > The unlock is a self-built, 100% open-source chain based on R0rt1z2's
 > upstream **`amonet-koboreru`** (tee1 stage) and **`kaeru`** (expdb stage),
-> plus a **2019 Amazon-signed preloader** (boot0). This file is the current
-> plan to get from "no lights, stalls" to a cold-boot persistent fastboot.
+> plus a **2019 Amazon-signed preloader** (boot0).
 
 ## Where we are
 
@@ -126,7 +129,7 @@ next step but eliminates the guess-and-flash loop permanently.
 
 ## Repo status
 
-- `/home/user/git/echo-plus-2-lineageos` is **not a git repo yet**; `PLAN.md`,
-  `DONUT-ROUTE.md`, `STATUS.md` are plain files; `Archive.zip` is a stale
-  snapshot (its `STATUS.md` predates Attempt 3). `git init` + first commit is
-  pending your go-ahead.
+- `/home/user/git/echo-plus-2-lineageos` is a git repo (initial commit
+  `97fcf64`). Tracked files: `.gitignore`, `AGENTS.md`, `DONUT-ROUTE.md`,
+  `PLAN.md`, `STATUS.md`, `TEE1-AUDIT.md`, `UNLOCK-PLAN.md`. Nothing pushed —
+  pending go-ahead.
