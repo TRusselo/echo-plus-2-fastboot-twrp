@@ -11,6 +11,15 @@
 > `product LIDAR`). See [`TEE1-AUDIT.md`](TEE1-AUDIT.md) and
 > [`UNLOCK-PLAN.md`](UNLOCK-PLAN.md).
 
+> ⚠️ **The proven `expdb` Kaeru is `lidar-kaeru.bin` (`9f2b9148…`), NOT
+> `lidar-kaeru-vfix.bin` (`ec4c6495…`).** The vfix build (a recovery-image
+> experiment) was flashed into `expdb` on 2026-12-20 and **broke cold-boot
+> fastboot** for ~32 h (cold boot looped at 10 white instead of rainbow). It was
+> restored 2026-12-21 by re-running `flash_unlock.py` (49 expdb sectors reverted;
+> `current-slot` came back as `b`). Never leave the vfix build in `expdb`; if
+> fastboot disappears, re-run `flash_unlock.py` first. Full write-up:
+> [`RECOVERY-FINDINGS.md`](RECOVERY-FINDINGS.md) (top section).
+
 ---
 
 ## 1. Executive Summary

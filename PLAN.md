@@ -54,10 +54,18 @@ sensor, and line out.
 >
 > **Update 2026-12-20:** a swdl recovery image loads via the Kaeru recovery
 > hand-off but boot-loops (~66 s WDT reset) because that hand-off leaves the
-> watchdog armed; a userspace watchdogd fix did not hold. **TWRP is not actually
-> needed** — A/B OTA updates use `update_engine` (no recovery), and the one-time
-> initial flash can use unlocked fastboot or the test-boot bridge. Full
-> diagnosis + LK RE + the optional Kaeru fix are in
+> watchdog armed; a userspace watchdogd fix did not hold.
+>
+> **Correction (2026-12-20):** an earlier version of this note said TWRP is not
+> needed because "A/B OTA uses `update_engine`". That is **wrong for this
+> template.** jxlarrea's updater
+> (`common/dot/biscuit-service/SystemUpdate.java` + `twrp-update.sh`) block-flashes
+> `system` **inside TWRP 3.7.0_9-0** and offers no update without it — it does not
+> use `update_engine`. So **TWRP in `swdl` is required for a template-faithful
+> OTA**, which puts this WDT boot-loop back on the path for OTA (not for the first
+> install — that can use fastboot or the bridge). Preferred fix: the **kernel**
+> `mtk_wdt` probe (we own the kernel; a v0.1.1 change avoids any expdb write); the
+> Kaeru/expdb patch is the fallback. Full diagnosis + LK RE are in
 > [RECOVERY-FINDINGS.md](RECOVERY-FINDINGS.md).
 
 Every boot of our kernel so far went through BootROM over USB: a patched LK
