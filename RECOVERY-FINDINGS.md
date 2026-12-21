@@ -402,3 +402,86 @@ command (only flash/erase/reboot/oem), so a RAM-boot test isn't available.
   fs=**9**, `on boot`=**10**, and `on property:ro.debuggable=1` ⇒ **12** + enable
   USB + start adbd. `ro.debuggable=1` comes from the ramdisk `default.prop`, not
   the cmdline. (Cupcake TWRP has no such markers.)
+
+## Update 2026-12-21b — recovery re-tested on the PROVEN chain (gatefix expdb)
+
+With the lock gate removed (`fastboot flash` now works, see
+[FASTBOOT-FLASH-RE.md](FASTBOOT-FLASH-RE.md) F13) and the **proven** Kaeru
+`9f2b9148` + gatefix in expdb, the recovery hand-off was re-exercised entirely
+over fastboot (no BootROM needed — `fastboot reboot recovery` self-returns to
+rainbow in a few seconds). New facts, none previously written down:
+
+**1. The symptom is NOT the old ~66 s hang. It is a ~2 s self-reboot.** A recovery
+boot now runs: preloader → LK → kernel to **~10 white LEDs**, holds **~2 s**, then
+**reboots itself back to rainbow fastboot** — it does *not* hang/loop at 66 s. The
+old 66 s loop was the vfix-in-expdb regression (top of this doc); on the proven
+chain the behaviour is different and cleaner. Confirmed identical for **both**
+`lidar-twrp-prod.img` (our kernel + cupcake TWRP ramdisk) **and**
+`lidar-t13baked-recovery.img` (our kernel + baked test ramdisk + root adb) — so
+the **ramdisk is ruled out again**. The fault is the recovery **boot/hand-off
+environment**, not the payload.
+
+**2. Recovery mode-selection WORKS (two independent routes).** Both set
+`BOOTMODE_RECOVERY` and load swdl:
+   - `set_bcb.py --command boot-recovery` (writes misc command field, sector 0,
+     `BOOTLOADER_MESSAGE_OFFSET_IN_MISC = 0`), and
+   - `fastboot reboot recovery` (Kaeru `cmd_reboot_write_message` →
+     `write_bootloader_command("boot-recovery", overwrite=true)`).
+   `boot-recovery` is **not sticky and not for-ramdisk** (`lib/recovery.c`), so
+   `set_bootmode_from_message` **consumes/clears it after one boot** — recovery is
+   a **one-shot**; the next boot is NORMAL and returns to fastboot. This is why a
+   single `fastboot reboot recovery` shows two preloader cycles (recovery boot,
+   then the normal→fastboot boot).
+
+**3. Persistent fastboot = an RTC/boot-flag, NOT misc `FASTBOOT_PLEASE`.**
+Corrects the earlier "sticky FASTBOOT_PLEASE pins fastboot" theory.
+   - Kaeru reports `boot-reason: RTC` (via `fastboot getvar boot-reason`), i.e.
+     fastboot is selected by `boot_mode_select` step 4
+     (`read_rtc_mode(RTC_PDN1_FAST_BOOT)` / `read_boot_flag(WDT_NONRST_FASTBOOT)`),
+     which only runs **if bootmode is still NORMAL** — so misc routing (step 2)
+     cleanly overrides it when present.
+   - The cupcake installer (`modules/main.py` step 11) pins fastboot with
+     `device.set_fastboot_flag()` — a **stage2 BootROM-payload opcode `0x6000`**
+     (`modules/device.py`), **not** the misc write. `force_fastboot()` (misc
+     `FASTBOOT_PLEASE`) exists in `functions.py` but is **unused** by the install.
+     cupcake leaves misc's command field **clear**.
+   - Our lidar install additionally wrote `FASTBOOT_PLEASE` into misc (found by
+     `set_bcb.py`), which was redundant with the RTC flag. Overwriting it does not
+     affect persistence (the RTC flag re-selects fastboot) and does not harm the
+     unlock chain (misc sector 0 only).
+
+**4. The reset happens BEFORE USB bring-up (not a host-attach race).** A 0.15 s
+`lsusb` + `adb devices` poller armed before `fastboot reboot recovery` saw **only
+the preloader (`0e8d:2000`) per cycle and never any adb/MTP/Google gadget**. So
+recovery userspace dies ~2 s after `on boot` (marker ~10), **before** marker 12
+(USB enable + adbd). The user's "needs a host hook like BROM" idea is therefore
+not an enumeration-timing race — nothing enumerates to attach to.
+
+**5. Stock lidar `swdl` is ENTIRELY ZERO — Amazon shipped lidar with an empty
+recovery partition.** (`full-dump-2026-12-16/swdl.bin`, 32 MB, all `0x00`.) lidar
+stock recovery is **recovery-as-boot**: stock `boot_a` ramdisk contains
+`/sbin/recovery` and `init.recovery` (selected by Amazon's `rdinit=sbin/multi_init`),
+with **no** `system_root` / `skip_initramfs` / `force_normal_boot`. So stock lidar
+never booted anything from `swdl`; we are the first to put a bootable image there.
+
+**6. Cupcake is NOT structurally different — same layout, same method.**
+`gpt-cupcake.bin` has the identical A/B set (`boot_a boot_b swdl system_a
+system_b …`), and `fastboot-step.sh` is exactly our two commands
+(`fastboot flash recovery twrp` + `fastboot reboot recovery`). So partition
+scheme and method are **not** the difference between cupcake-works and
+lidar-resets.
+
+**7. cmdline / load base are not the differentiator.** All boot/recovery images
+share `base = 0x40078000`, `pagesize = 2048`. Cupcake TWRP and our TWRP have the
+**byte-identical** cmdline `bootopt=64S3,32N2,64N2 androidboot.selinux=permissive
+buildvariant=eng`. (Stock fireos `boot_a` cmdline is `… buildvariant=user` + a
+`veritykeyid`.) The LK `CMDLINE_APPEND` at runtime is not yet captured.
+
+**Net / still open:** recovery routing and flashing are solved; the lone remaining
+unknown is **why the recovery kernel resets ~2 s into a REAL (non-DA) boot**, where
+cupcake's native kernel survives and ours (donut-ported) does not. The one check
+that names the cause is still uncaptured: **test-boot bridge right after a recovery
+reset → `/proc/last_kmsg` + MTK RAM-console reset reason** (the bridge survives
+because the DA disables the WDT; recovery itself never gives adb). The gatefix now
+lets us iterate recovery images over fastboot without BootROM, but the reset-reason
+capture itself still needs one BootROM/bridge boot.
