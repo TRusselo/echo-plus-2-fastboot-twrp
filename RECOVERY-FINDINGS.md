@@ -433,22 +433,34 @@ environment**, not the payload.
    single `fastboot reboot recovery` shows two preloader cycles (recovery boot,
    then the normal→fastboot boot).
 
-**3. Persistent fastboot = an RTC/boot-flag, NOT misc `FASTBOOT_PLEASE`.**
-Corrects the earlier "sticky FASTBOOT_PLEASE pins fastboot" theory.
-   - Kaeru reports `boot-reason: RTC` (via `fastboot getvar boot-reason`), i.e.
-     fastboot is selected by `boot_mode_select` step 4
-     (`read_rtc_mode(RTC_PDN1_FAST_BOOT)` / `read_boot_flag(WDT_NONRST_FASTBOOT)`),
-     which only runs **if bootmode is still NORMAL** — so misc routing (step 2)
-     cleanly overrides it when present.
-   - The cupcake installer (`modules/main.py` step 11) pins fastboot with
-     `device.set_fastboot_flag()` — a **stage2 BootROM-payload opcode `0x6000`**
-     (`modules/device.py`), **not** the misc write. `force_fastboot()` (misc
-     `FASTBOOT_PLEASE`) exists in `functions.py` but is **unused** by the install.
-     cupcake leaves misc's command field **clear**.
-   - Our lidar install additionally wrote `FASTBOOT_PLEASE` into misc (found by
-     `set_bcb.py`), which was redundant with the RTC flag. Overwriting it does not
-     affect persistence (the RTC flag re-selects fastboot) and does not harm the
-     unlock chain (misc sector 0 only).
+**3. TWO fastboot-pin mechanisms; misc `FASTBOOT_PLEASE` is the robust one.**
+Supersedes the earlier "sticky FASTBOOT_PLEASE pins fastboot" theory AND the
+first draft of this finding (which wrongly said the RTC flag alone pins it).
+   - **RTC/boot-flag (cold boot only):** Kaeru reports `boot-reason: RTC` (via
+     `fastboot getvar boot-reason`) when misc is empty and the device cold-boots —
+     `boot_mode_select` step 4 (`read_rtc_mode(RTC_PDN1_FAST_BOOT)` /
+     `read_boot_flag(WDT_NONRST_FASTBOOT)`, only if bootmode is still NORMAL). The
+     cold-boot chain (BootROM→preloader→Koboreru) re-arms this flag each cold boot.
+     The cupcake installer pins fastboot this way (`modules/main.py` step 11
+     `device.set_fastboot_flag()`, stage2 opcode `0x6000`) and leaves misc clear.
+   - **misc `FASTBOOT_PLEASE` (sticky, always):** `boot_mode_select` step 2,
+     overrides nothing below it and survives every boot. Our lidar installer wrote
+     this (found by `set_bcb.py`).
+   - **CAUTION — the RTC flag does NOT survive a warm `fastboot reboot`.** Proven
+     the hard way 2026-12-21: with misc command **empty** (FASTBOOT_PLEASE had been
+     overwritten by recovery-mode tests and not restored) and the active slot set
+     to `a`, a plain `fastboot reboot` **normal-booted slot a = stock Fire OS**
+     (user saw the "amazon / AEOLR" splash; `0e8d:2008` on the bus). The RTC flag
+     is re-armed only by the cold-boot chain, not by an LK-initiated warm reboot,
+     so with empty misc a warm reboot falls through to a normal boot of the active
+     slot. Letting stock Fire OS boot reflashes the Zigbee RCP (undoes our router
+     firmware; recoverable from the saved GBLs — see the Zigbee memory note).
+   - **RULE:** keep `misc = FASTBOOT_PLEASE` as the resting state. If a recovery
+     test consumes/overwrites it, **restore it** (`set_bcb.py --command
+     fastboot_please`, misc sector 0 only, read-back verified — does not touch the
+     unlock chain) before any warm reboot or `--set-active`. Recovery from a stock
+     boot: power off, enter BootROM (not a normal boot), run that restore, then
+     cold-boot to rainbow fastboot.
 
 **4. The reset happens BEFORE USB bring-up (not a host-attach race).** A 0.15 s
 `lsusb` + `adb devices` poller armed before `fastboot reboot recovery` saw **only
