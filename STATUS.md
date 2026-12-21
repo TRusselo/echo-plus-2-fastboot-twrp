@@ -20,6 +20,18 @@
 > fastboot disappears, re-run `flash_unlock.py` first. Full write-up:
 > [`RECOVERY-FINDINGS.md`](RECOVERY-FINDINGS.md) (top section).
 
+> ✅ **2026-12-21 — `fastboot flash` now works (lock gate removed).** Rainbow
+> fastboot previously refused every write with `the command you input is
+> restricted on locked hw`. The gate was reverse-engineered to the LK
+> command-restriction predicate `FUN_41e0de20` and neutered with a 3-byte patch
+> (`movs r0,#0; bx lr`) in the Kaeru image: **`lidar-kaeru-gatefix.bin`**
+> (sha `4e96cd6f`, built from proven `9f2b9148`). Flashed to `expdb` (region-only,
+> read-back verified), cold-boots to rainbow intact, and
+> `fastboot flash recovery <twrp>` writes to `swdl` with OKAY. **This is the Kaeru
+> now live in `expdb`.** Rollback = reflash proven `9f2b9148` (or the region
+> backup) via `flash_expdb_kaeru.py --region-only`. Full RE +
+> hardware-confirmation: [`FASTBOOT-FLASH-RE.md`](FASTBOOT-FLASH-RE.md) (F10→F13).
+
 ---
 
 ## 1. Executive Summary
@@ -175,10 +187,13 @@ Unlock is done (a cold boot reaches unlocked fastboot). Remaining in this
 repo's scope:
 
 1. ~~Persistent unlock.~~ ✅ **DONE (2026-12-20)** — cold boot reaches unlocked fastboot.
-2. **TWRP for lidar** — from the donut TWRP device tree, booting from `swdl`.
-   See [`RECOVERY-FINDINGS.md`](RECOVERY-FINDINGS.md) for the recovery hand-off
-   boot-loop still to resolve.
-3. Optional: lidar UART — useful for kernel/boot bring-up.
+2. ~~Open `fastboot flash`.~~ ✅ **DONE (2026-12-21)** — the `restricted on locked
+   hw` gate is removed; TWRP already *writes* to `swdl` over fastboot
+   ([`FASTBOOT-FLASH-RE.md`](FASTBOOT-FLASH-RE.md), F13).
+3. **Boot TWRP on lidar** — the image is now on `swdl`; the remaining blocker is
+   the recovery hand-off ~66 s boot-loop. See
+   [`RECOVERY-FINDINGS.md`](RECOVERY-FINDINGS.md).
+4. Optional: lidar UART — useful for kernel/boot bring-up.
 
 The LineageOS **OS port** itself (fork `jxlarrea/lineageos-echo-kiosk-satellite`,
 bring up `sources/device/amazon/lidar` from donut) lives in the separate
