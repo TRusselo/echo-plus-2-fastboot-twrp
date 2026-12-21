@@ -4,8 +4,7 @@ Diagnosis of why a self-built recovery image written to **swdl** boot-loops when
 launched through the stock-LK **recovery hand-off**, and why fixing it is
 **optional**. Captured 2026-12-20 so the work is recoverable if we return to it.
 
-See also [UNLOCK-PLAN.md](UNLOCK-PLAN.md), [STATUS.md](STATUS.md),
-[PLAN.md](PLAN.md) step 2.
+See also [UNLOCK-PLAN.md](UNLOCK-PLAN.md) and [STATUS.md](STATUS.md).
 
 ## ⚠️ Fastboot regression & recovery — read this first (2026-12-21)
 

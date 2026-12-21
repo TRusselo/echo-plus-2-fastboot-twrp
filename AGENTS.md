@@ -1,25 +1,33 @@
-# AGENTS.md — Echo Plus 2nd gen (lidar) LineageOS
+# AGENTS.md — Echo Plus 2nd gen (lidar): unlock / fastboot / TWRP
 
-Context for an agent taking over this project with no prior conversation. Read
-[PLAN.md](PLAN.md) next; it has the remaining steps and the open decisions.
+Context for an agent taking over the **unlock, fastboot and TWRP** work for the
+Amazon Echo Plus 2nd gen with no prior conversation. Start with
+[STATUS.md](STATUS.md) (current state) and [UNLOCK-PLAN.md](UNLOCK-PLAN.md) (the
+unlock chain that works and how it was built).
 
-## The goal
+## Scope
 
-Build a LineageOS 18.1 (Android 11) image for the Amazon Echo Plus 2nd gen so
-it runs [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) for Home
-Assistant, the way [jxlarrea/lineageos-echo-kiosk-satellite](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite)
-does for other Echos: same build layout, same doc style, over-the-air updates
-shown on Home Assistant's **Firmware** entity and in Kiosk Satellite's admin,
-each update downloaded from **our** repository's GitHub releases.
+This repo is the **fastboot / TWRP support repo**: the persistent unlock
+(Koboreru in `tee1` + Kaeru in `expdb` under a 2019 Amazon-signed preloader),
+reaching and keeping unlocked fastboot, and the recovery/TWRP work on `swdl`.
+It is the groundwork for a LineageOS 18.1 (Android 11) port that runs
+[Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) for Home
+Assistant, built the way
+[jxlarrea/lineageos-echo-kiosk-satellite](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite)
+builds its Echo images.
 
-Two GitHub repos, by the user's decision:
+Related GitHub repos:
 1. **Kernel**, done: [TRusselo/echo-plus-2-lineageos-kernel](https://github.com/TRusselo/echo-plus-2-lineageos-kernel),
    released at `v0.1.0`. Builds the kernel in CI and publishes it.
-2. **OS** (this repo): the LineageOS build, which will **download** the built
-   kernel from the kernel repo's releases rather than build it.
+2. **OS** (`echo-plus-2-lineageos`, **not yet created**): the LineageOS build,
+   which will **download** the built kernel from the kernel repo's releases.
+   The OS tree does not exist yet; it will most likely be a fork of jxlarrea's
+   repo.
 
-This repo currently holds only PLAN.md and this file. The OS tree does not
-exist yet; it will most likely be a fork of jxlarrea's repo (see PLAN.md).
+The unlock/fastboot/TWRP docs here: [STATUS.md](STATUS.md),
+[UNLOCK-PLAN.md](UNLOCK-PLAN.md), [RECOVERY-FINDINGS.md](RECOVERY-FINDINGS.md),
+[TEE1-AUDIT.md](TEE1-AUDIT.md), [DONUT-ROUTE.md](DONUT-ROUTE.md),
+[DAVIDWATTERS-UNLOCK-ANALYSIS.md](DAVIDWATTERS-UNLOCK-ANALYSIS.md).
 
 ## The device
 
@@ -48,8 +56,7 @@ The Echo has **no external USB data port**. Access is through wires soldered
 `TM37` = ground. Power the Echo from its own supply; leave the USB +5V wire
 disconnected. (This is the same wiring Tripton documents in
 [echo-plus-2-root](https://github.com/Tripton/echo-plus-2-root#connect-the-echo);
-its image is `physical-access.png` in that repo — PLAN.md step 8 covers reusing
-it, Apache-2.0, with credit.)
+its image is `physical-access.png` in that repo, Apache-2.0, reuse with credit.)
 
 The link on this workstation is several USB hubs deep and **slow and flaky**:
 about 0.6 MB/s over the BootROM DA, and it can drop after a PC reboot. The Echo
@@ -64,7 +71,7 @@ on their own. **Persistent unlock is now done** (2026-12-20): a self-built
 TEE-stage exploit chain — Koboreru in `tee1` + Kaeru in `expdb` under a 2019
 Amazon-signed preloader — makes a cold boot reach unlocked fastboot (rainbow).
 See [STATUS.md](STATUS.md) and [UNLOCK-PLAN.md](UNLOCK-PLAN.md). The next
-critical-path step is TWRP (PLAN.md step 2).
+critical-path step is TWRP on `swdl` (see [RECOVERY-FINDINGS.md](RECOVERY-FINDINGS.md)).
 
 How a kernel is tested today, all from the `echo-plus-2-root` worktree (paths
 below), never touching the active slot:
@@ -103,7 +110,7 @@ local working trees on this workstation.
 
 | Path | What it is |
 | --- | --- |
-| `~/git/echo-plus-2-lineageos/` | **This repo** (OS build). Only PLAN.md + AGENTS.md so far. |
+| `~/git/echo-plus-2-lineageos/` | **This repo** — unlock / fastboot / TWRP docs. Pushed to GitHub as `echo-plus-2-fastboot-twrp` (the local dir keeps the older name). |
 | `~/git/echo-plus-2-lineageos-kernel/` | **Kernel repo**, local clone. `build.sh` fetches GCC 4.9 and builds; `main` branch; released `v0.1.0`. |
 | `/mnt/nvme1/git2/work/lidar-kernel/kernel/` | Older kernel work tree (branch `lidar`); the kernel repo was cloned from it. Has `out-lidar-t13/` etc. build dirs and `gcc49/` toolchain. |
 | `/mnt/nvme1/git2/work/eplus2-newunit/` | **`echo-plus-2-root` worktree**, branch `lidar-kernel-boot`. The BootROM test harness. See its `src/kernel-test/README.md`. |
@@ -165,20 +172,22 @@ absolute paths) for the LK bridge; MTKClient pinned at a fixed commit in
   `kaeru-version 2.0.0`, `product LIDAR`). Stock `boot0`/`tee1`/`expdb` are
   preserved in the backup; the BootROM restore path is verified. Details in
   [STATUS.md](STATUS.md) / [UNLOCK-PLAN.md](UNLOCK-PLAN.md).
-- **OS: not started.** No tree, no device port, no TWRP yet (TWRP is PLAN.md
-  step 2, the next step now that fastboot is reachable).
+- **OS: not started.** No tree, no device port yet. TWRP on `swdl` is the next
+  step now that fastboot is reachable — see [RECOVERY-FINDINGS.md](RECOVERY-FINDINGS.md)
+  for the recovery hand-off boot-loop still to resolve. The LineageOS OS build
+  will live in the separate `echo-plus-2-lineageos` GitHub repo (not yet created).
 
 ## Rules and cautions (carry these forward)
 
 - **Never** write `boot_a`, LK, or the preloader on the units during testing;
   only the inactive slot's boot partition, with the backup-protection the tools
-  enforce. (The unlock in PLAN.md step 1 is the deliberate exception and needs
-  the user's go-ahead for each write.)
+  enforce. (The unlock — now done — was the deliberate exception; any re-flash
+  of `boot0`/`tee1`/`expdb` needs the user's go-ahead for each write.)
 - Mount the stock system **read-only** (`ro,noload`) from a test kernel; write
   nothing else to eMMC.
 - Avoid letting stock Fire OS boot: it reflashes the Zigbee RCP, undoing our
   router firmware.
-- **Private data stays out of the two GitHub repos and their history:** the
+- **Private data stays out of the GitHub repos and their history:** the
   ME_ID, serials, LAN IPs, `/proc/cmdline`. Do not commit Amazon firmware,
   stock ramdisks or DTBs. Wi-Fi credentials live in `~/Desktop/wifi.txt`
   (line 1 SSID, line 2 password) — never print the password; delete any device

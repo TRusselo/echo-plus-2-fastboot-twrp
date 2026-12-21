@@ -49,7 +49,7 @@ The corrected `tee1` was flashed and the full chain cold-boots to fastboot:
   `misc=FASTBOOT_PLEASE`). (`serialno`/`tu_code`/`unlock_code` withheld —
   private, per repo rules.)
 
-This closes PLAN.md step 1 — the "no persistent unlock" blocker. The analysis
+This closes the "no persistent unlock" blocker. The analysis
 below is retained as the historical record of how the two bugs were found and
 fixed.
 
@@ -171,11 +171,16 @@ Unlocked Fastboot (Cold-Boot Persistent)
 
 ## 4. Next Step
 
-Unlock is done. The path forward is the OS port:
+Unlock is done (a cold boot reaches unlocked fastboot). Remaining in this
+repo's scope:
 
 1. ~~Persistent unlock.~~ ✅ **DONE (2026-12-20)** — cold boot reaches unlocked fastboot.
-2. **TWRP for lidar** (PLAN.md step 2) — from the donut TWRP device tree.
-3. **OS port** (PLAN.md steps 3–5) — fork `jxlarrea/lineageos-echo-kiosk-satellite`, bring up `sources/device/amazon/lidar` from donut.
-4. Optional: lidar UART — mostly moot for the unlock now, still useful for kernel/boot bring-up of LineageOS.
+2. **TWRP for lidar** — from the donut TWRP device tree, booting from `swdl`.
+   See [`RECOVERY-FINDINGS.md`](RECOVERY-FINDINGS.md) for the recovery hand-off
+   boot-loop still to resolve.
+3. Optional: lidar UART — useful for kernel/boot bring-up.
 
-Full plan: [`UNLOCK-PLAN.md`](UNLOCK-PLAN.md) (complete) and [`PLAN.md`](PLAN.md).
+The LineageOS **OS port** itself (fork `jxlarrea/lineageos-echo-kiosk-satellite`,
+bring up `sources/device/amazon/lidar` from donut) lives in the separate
+`echo-plus-2-lineageos` repo (not yet created). Full unlock plan:
+[`UNLOCK-PLAN.md`](UNLOCK-PLAN.md).

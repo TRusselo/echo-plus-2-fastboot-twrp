@@ -113,8 +113,8 @@ sweep when fastboot is reached — a progress readout with no UART.
 The Koboreru payload already has `PRELOADER_UART_PTR` / UART console support
 (`This is PL-payload by R0rt1z2 and bengris32 … running on lidar`). A UART
 boot log would turn every "no lights" stall into a one-line crash location.
-Research lidar's UART test pads (the sibling donut/crumpet UART boot log in
-PLAN.md §1 came from a real unit, so the pads exist). This is optional for the
+Research lidar's UART test pads (a sibling donut/crumpet UART boot log came
+from a real unit, so the pads exist). This is optional for the
 next step but eliminates the guess-and-flash loop permanently.
 
 ## Open decisions
@@ -130,6 +130,9 @@ next step but eliminates the guess-and-flash loop permanently.
 ## Repo status
 
 - `/home/user/git/echo-plus-2-lineageos` is a git repo (initial commit
-  `97fcf64`). Tracked files: `.gitignore`, `AGENTS.md`, `DONUT-ROUTE.md`,
-  `PLAN.md`, `STATUS.md`, `TEE1-AUDIT.md`, `UNLOCK-PLAN.md`. Nothing pushed —
-  pending go-ahead.
+  `97fcf64`), pushed to GitHub as the private `TRusselo/echo-plus-2-fastboot-twrp`.
+  Tracked files: `.gitignore`, `AGENTS.md`, `DONUT-ROUTE.md`, `STATUS.md`,
+  `TEE1-AUDIT.md`, `UNLOCK-PLAN.md`, `RECOVERY-FINDINGS.md`,
+  `DAVIDWATTERS-UNLOCK-ANALYSIS.md`. (The full-OS `PLAN.md` was removed when this
+  became the unlock-only repo; the OS build gets its own `echo-plus-2-lineageos`
+  repo later.)

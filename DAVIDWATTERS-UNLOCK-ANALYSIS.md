@@ -139,7 +139,7 @@ with them targeting a different LK revision.
   identity when comparing a fresh unit's `tee1`/`tee2` dump.
 - **UART is confirmed on lidar:** the author's notes record `Jumping to kaeru
   stage 2` + a working `fastboot oem kaeru-version` over UART on a second unit.
-  This de-risks the optional UART bring-up in `PLAN.md` §5.
+  This de-risks the optional UART bring-up (see [`UNLOCK-PLAN.md`](UNLOCK-PLAN.md) §5).
 - **The working snapshot's `boot0` was stock** (not a modified component in that
   record) — i.e. on that particular unit the 2019 preloader was already present.
   The kit still pins the 2019 reference for the downgrade path.

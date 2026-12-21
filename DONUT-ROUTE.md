@@ -156,7 +156,8 @@ cold-boots to rainbow fastboot (verified on hardware 2026-12-20).
 
 ## Related
 
-- [`PLAN.md`](PLAN.md) §1 — the full unlock findings (the source for most of the
+- [`UNLOCK-PLAN.md`](UNLOCK-PLAN.md) and [`STATUS.md`](STATUS.md) — the full
+  unlock findings and the chain that works (the source for most of the
   reverse-engineering above).
 - `src/kernel-test/README.md` in the `echo-plus-2-root` worktree — the hardware
   bring-up and unlock-tooling notes.
