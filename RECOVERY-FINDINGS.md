@@ -1854,11 +1854,86 @@ fix, overlaps reserved mem), twrp-t14k-sgeo-recovery.log (full boot log).
 Kaeru enters recovery and boots swdl. `fastboot reboot recovery` does NOT work on lidar (see 23p).
 
 **Remaining polish (not blockers):**
-1. Permanent recovery entry: patch Kaeru `cmd_reboot_wrapper` to call `write_reboot_recovery()` itself
-   so `fastboot reboot recovery` works (expdb reflash, user go-ahead). Addr-independent, sister-style.
+1. ~~Permanent recovery entry~~ ✅ **DONE + hardware-verified (23s/23t)**: Kaeru `cmd_reboot_wrapper`
+   now calls `write_reboot_recovery()` itself, so `fastboot reboot recovery` → TWRP with no host
+   misc-write. expdb = `9719c68a` (rebootfix Kaeru).
 2. Exercise TWRP operations (adb sideload / backup / `twrp` CLI install) to confirm end-to-end.
 3. Optional: give lidar its own TWRP device tree/props (currently reports product "cupcake"); the
    cupcake ramdisk already carries a lidar-correct fstab, so functionally fine.
 
 Device state after this update: in TWRP (recovery, root adb), swdl=twrp-t14k-sgeo, boot_b=test14
-(active slot b), misc=empty (consumed), expdb=a0d23eef.
+
+### Update 2026-12-23s — permanent recovery-entry fix BUILT + verified (host-side; expdb flash pending)
+
+Implements polish item #1 above. `fastboot reboot recovery` never entered recovery on lidar
+(23p root cause) because the shared `cmd_reboot_wrapper` (board-mt8516-common.c) calls the stock
+LK `cmd_oem_reboot_recovery` (`FB_CMD_REBOOT_RECOVERY` @ `0x41E1D601`), which — on lidar — does
+not persist a recovery request that Kaeru's `boot_mode_select` reads back. (The sister cupcake/donut
+use the *same* Kaeru source; their stock LK's reboot-recovery works, so the fix is device-specific.)
+
+**The fix (sister-faithful, address-independent):** in the `-recovery` branch, write the
+`boot-recovery` BCB command to `misc` ourselves via Kaeru's own `write_reboot_recovery(true)`
+(lib/bootloader_message.c → `write_bootloader_command("boot-recovery", true)`, the exact BCB that
+Kaeru's detection reads — proven in 23p), then do a plain `cmd_reboot`. We do NOT call the broken
+stock function (which could clobber misc). One-line source change in
+`board/amazon/board-mt8516-common.c`.
+
+**Build + verification (all host-side, zero device writes):**
+- Toolchain: `arm-none-eabi-gcc` 16.2.0 + `liblk` (venv w/ pyasn1). `CROSS_COMPILE=arm-none-eabi-`
+  (the Makefile default `arm-linux-gnueabihf-` is absent here). Reproduced from kaeru tree
+  `cbd2180` (`./build.sh lidar <stock lk_a.bin>` → `utils/patch.py` injects into the stock LK).
+- The build is NOT byte-reproducible vs the proven base (`9f2b9148`, built 12-20 w/ a different
+  gcc): all 21 494 byte diffs are confined to the compiled-payload region (≥ `0x33e56`); the entire
+  **stock-LK region `[0, 0x33c34)` is byte-identical**, incl. the gatefix/vskip/verify patch sites.
+- So the 9 proven stock-region deltas (gatefix @ `0x11f0`+`0xe020` = FORCE_RETURN `00207047`,
+  vskip branch @ `0x106b8` = `0fe0`, etc. — all < `0x33c34`, 0 in payload) re-apply cleanly by
+  offset. New recov image = rebuilt base + those deltas.
+- Disasm proof (`kaeru.o`): `cmd_reboot_wrapper` `-recovery` path = `movs r0,#1; bl
+  write_reboot_recovery; … bl/bx cmd_reboot (0x41e1d725)`. Payload grew exactly +8 bytes vs the
+  unfixed rebuild (the one change); clean link (no undefined ref).
+
+**Artifacts** (`/mnt/nvme1/git2/work/lidar-unlock-artifacts/`):
+- `lidar-kaeru-gatefix-vskip-recov-rebootfix.bin` — sha `9719c68a`, 236 792 B. **The image to flash.**
+  Stock-LK region byte-identical to live `a0d23eef`; all gatefix/vskip/verify patches present;
+  payload = recompiled w/ the reboot-recovery fix.
+- `lidar-kaeru-rebootfix-base.bin` — sha `67ef4f99` (base w/ fix, pre verify-patches; for the record).
+- kaeru tree `board/amazon/board-mt8516-common.c` left modified (dirty → version string carries
+  `-dirty`; cosmetic, shows in `getvar kaeru-version`). Not yet committed.
+
+**Flash plan (NOT yet done — needs device in BootROM + user go-ahead for the expdb write):**
+`flash_expdb_kaeru.py --image lidar-kaeru-gatefix-vskip-recov-rebootfix.bin --expect
+lidar-kaeru-gatefix-vskip-recov.bin [--region-only] --reboot`. The tool zero-clears a region
+covering both the old (237 112) and new (236 792) payload lengths (no stale bytes from the 320-byte
+shrink), gates on the live expdb currently holding `a0d23eef`, backs it up, and does per-sector
+write + read-back + full verify. **Rollback:** reflash `a0d23eef` the same way (or restore stock
+expdb from the Unraid full-dump via BootROM). Test after: cold boot → rainbow fastboot still
+works, then `fastboot reboot recovery` → TWRP (no host misc-write needed).
+
+### Update 2026-12-23t — *** PERMANENT RECOVERY-ENTRY FIX FLASHED + HARDWARE-VERIFIED ***
+
+Flashed `lidar-kaeru-gatefix-vskip-recov-rebootfix.bin` (`9719c68a`) to `expdb` over BootROM with
+`flash_expdb_kaeru.py --expect lidar-kaeru-gatefix-vskip-recov.bin --region-only --reboot`:
+- Safety gate passed (live expdb region held the proven `a0d23eef`); live region backed up to
+  `backups/expdb_region_20261223_231442/expdb-region-live.bin` (`c215cfb6`).
+- 49/464 region sectors changed (the payload diff), written + per-sector read-back + full-region
+  verify all SUCCEEDED. tee1/Koboreru, boot0/preloader and misc left untouched.
+
+**Cold boot of the new chain works:** power-on → normal boot of the active slot (test14 kernel,
+boot_b), adb uid 2000, `misc` command field all-zero → confirms the rebuilt Kaeru boots the full
+chain cleanly. `getvar kaeru-version` = `2.0.0-gcbd2180-dirty` (our build), `product` = `LIDAR`.
+
+**DECISIVE TEST — `fastboot reboot recovery` now enters recovery:**
+1. Wrote `fastboot_please` to misc (test14 root shell), rebooted → rainbow fastboot (`0bb4:0c01`).
+2. `fastboot reboot recovery` → "Rebooting into recovery OKAY".
+3. Device booted straight into **TWRP 3.7.0_9-0** — adb `recovery`, `uid=0(root)` `context=u:r:su:s0`,
+   `/sbin/twrp` + `/sbin/recovery` present. **No host-side misc write was needed** (contrast 23p/23r,
+   where this command normal-booted and recovery needed a BootROM `set_bcb.py boot-recovery`).
+4. After TWRP came up, misc command field = all-zero again → Kaeru's `set_bootmode_from_message`
+   consumed `boot-recovery` one-shot, so the next cold boot is a normal boot. Self-cleaning.
+
+So `fastboot reboot recovery` → TWRP now works on lidar exactly like the sister, with no host
+intervention. Recovery entry is a single fastboot command. The 23p root cause is permanently closed.
+
+Device state after this update: in TWRP (recovery, uid 0 root), swdl=twrp-t14k-sgeo, boot_b=test14
+(active slot b), misc=empty (consumed), expdb=`9719c68a` (rebootfix Kaeru). Stock `a0d23eef` preserved
+as an artifact + its live region backed up; rollback is a BootROM reflash.
