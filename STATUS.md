@@ -32,6 +32,17 @@
 > backup) via `flash_expdb_kaeru.py --region-only`. Full RE +
 > hardware-confirmation: [`FASTBOOT-FLASH-RE.md`](FASTBOOT-FLASH-RE.md) (F10→F13).
 
+> 🎉 **2026-12-23 — custom kernel boots end-to-end through the unlock.** The
+> last blocker (a custom kernel reached marker 10 then reset) was Kaeru not
+> skipping `amzn_image_verify`, so unsigned boot images were rejected before the
+> kernel ran. A 2-byte `expdb` patch (`0x41E104B8` `cbnz`→`b`, the same branch
+> the BootROM test bridge uses) fixes it: `lidar-kaeru-gatefix-vskip.bin`
+> (`4219fb98…` = rainbow + fastboot-flash + unsigned-kernel boot), now live in
+> `expdb`. Verified on hardware — a plain power-on cold boot runs preloader →
+> Koboreru → Kaeru → stock LK → our unsigned kernel → userspace + adb
+> (`4.4.22 armv8l`, uid 2000). Rollback = `lidar-kaeru-gatefix.bin` (`4e96cd6f`).
+> Full write-up: [`RECOVERY-FINDINGS.md`](RECOVERY-FINDINGS.md) (updates 23g–23l).
+
 ---
 
 ## 1. Executive Summary
@@ -39,6 +50,7 @@
 - **Kernel (`TRusselo/echo-plus-2-lineageos-kernel`):** Complete (`v0.1.0`), hardware-verified (audio, 7-mic TDM, buttons, Wi-Fi, Bluetooth, Zigbee router joining Z2M).
 - **Firmware / Safety:** Full eMMC backup verified on Unraid. BootROM brick recovery path verified.
 - **Persistent Unlock:** ✅ **DONE and verified** (2026-12-20). 100% open-source, reproducible build based on R0rt1z2's upstream `amonet-koboreru` (tee1) and `kaeru` (expdb), plus a 2019 Amazon-signed preloader (boot0). A cold boot reaches unlocked fastboot (rainbow).
+- **Custom kernel boot:** ✅ **DONE** (2026-12-23). The verify-skip `expdb` patch lets unsigned custom kernels boot through the chain; confirmed on a true power-on cold boot (adb up, `4.4.22`, uid 2000). TWRP on `swdl` and the LineageOS port are now unblocked.
 
 ### ✅ Resolved: unlock confirmed on hardware (2026-12-20)
 
