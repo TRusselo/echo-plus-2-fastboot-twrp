@@ -1632,3 +1632,233 @@ OUR unsigned custom kernel -> userspace + adb, unconditionally. The persistent-u
 kernel boot path is fully proven. Device now cold-boots to boot_b (test14); to reach fastboot
 again, re-arm fastboot_please via set_bcb over BootROM. expdb = verify-skip (4219fb98); rollback
 = gatefix (4e96cd6f).
+
+### Update 2026-12-23m — TWRP needs a FUNCTION-level verify bypass (recovery uses a different call site)
+
+Retested recovery on the live verify-skip expdb (gatefix-vskip, 4219fb98): flashed
+lidar-twrp-prod.img to swdl, `fastboot reboot recovery`. **Still a ~2 s reset**:
+preloader (t≈5 s) → gone (reset) → back to rainbow fastboot (t≈11 s), no TWRP adb.
+So the single-branch verify-skip (0x41E104B8 cbnz→b, in the normal-boot handler
+FUN_41e10474) does NOT cover the recovery hand-off — recovery calls amzn_image_verify
+from a different site.
+
+Grounded in the R0rt1z2 sister-device chain (/mnt/nvme1/git2/work/unlock-ref/kaeru,
+full upstream tree): the mt8516 family (board/amazon/include/mt8516-{donut,cupcake,
+lidar}.h) **never defines IMAGE_VERIFY_FUNC_ADDR** — donut/cupcake boot unsigned
+images via FORCE_RETURN(UNLOCK_CHECK_FUNC_ADDR,1) alone (LK gates verify on lock
+state). lidar's UNLOCK_CHECK is 0x41E01968 (donut/cupcake 0x41E0196C) and on our
+hardware forcing it did NOT skip verify, hence the branch hack. The robust fix is the
+pattern board/amazon/board-mt8696-common.c uses: `FORCE_RETURN(IMAGE_VERIFY_FUNC_ADDR,0)`
+— neuter the verify FUNCTION so all callers pass.
+
+**RE correction:** the verify function entry is **0x41e00ff0**, not the 0x41e011f0 this
+doc recorded earlier — that figure was off by exactly 0x200 (the MTK header size added to
+a runtime address). Proof: the verify `bl` at 0x41e104b4 (hw f7f0 fd9c) targets 0x41e00ff0,
+whose prologue is `push.w {r4-r8,lr}` (2de9f041) — a real entry; 0x41e011f0 is mid-code
+(a560 02e0). FORCE_RETURN(addr,0) = PATCH_MEM(addr, 0x2000, 0x4770) = bytes `00 20 70 47`
+(movs r0,#0; bx lr) at file offset 0x11f0 (= 0xff0 + 0x200 header).
+
+Built **lidar-kaeru-gatefix-vskip-recov.bin** (sha a0d23eef, 237112 B) = gatefix +
+branch-vskip + function-level FORCE_RETURN(amzn_image_verify@0x41e00ff0,0). Pending deploy
+to expdb (region-only, --expect 4219fb98) and a recovery re-test. Rollback = 4219fb98.
+
+### Update 2026-12-23n — recovery hand-off NEVER runs the loaded image (not verify, not bitness)
+
+With the function-level verify bypass live, used the now-working normal boot (root adb) + Kaeru
+`oem mem` (MMIO; /dev/mem is STRICT_DEVMEM-blocked) to breadcrumb the recovery path. Flashed a
+tiny stub kernel to swdl that writes 0xB2B2B2B2 to WDT scratch 0x10007020 then SWRST, cleared the
+scratch via `oem mem write` first, `fastboot reboot recovery`, then read it back in fastboot:
+
+  - arm64 stub via recovery: scratch = 00000000 (did NOT run)
+  - arm32 stub via recovery: scratch = 00000000 (did NOT run); user saw it HANG at ~10 white
+
+So NEITHER bitness runs. This RULES OUT the 32/64-bit-flag theory (a 32-bit recovery jump would
+have run the arm32 stub). Combined with: cupcake's own known-good TWRP also 2s-resets on lidar
+(not our image/kernel), and the function+branch verify bypass doesn't help recovery (not verify) —
+the lidar recovery hand-off reaches Kaeru's last pre-jump marker (~10 white) and then **never
+transfers control to the loaded swdl image**. The fault is lidar's stock-LK recovery dispatch
+branch (the one that diverges from the normal-boot handler FUN_41e10474) — its load/jump, not the
+payload. NORMAL boot (boot_b) runs our kernel fine, so the normal hand-off is intact.
+
+### Update 2026-12-23o — sister-chain RE: 23n's conclusion is UNDER-DETERMINED; decisive test identified
+
+Re-read the full R0rt1z2 Kaeru tree (/mnt/nvme1/git2/work/unlock-ref/kaeru) focusing on the
+recovery path, per the "make lidar behave like the working sister" directive. Findings:
+
+**1. In Kaeru, recovery == normal boot except the partition name.** `get_boot_part_hook`
+(board/amazon/board-mt8516-common.c:501) returns `RECOVERY_PARTITION` ("swdl") instead of the
+active slot *only when* `get_bootmode()==BOOTMODE_RECOVERY`; otherwise it calls stock `get_boot_part`.
+Everything downstream — the partition read, stock `boot_linux`, amzn_image_verify (now bypassed),
+`bootimg_cmdline_hook`/64-bit flag, and the jump — is the **same stock-LK code** that already boots
+test14 on a normal boot_b boot. There is **no separate recovery dispatch inside Kaeru**. So a
+lidar-native known-good image in swdl, with recovery correctly entered, MUST boot through the same
+path that already works.
+
+**2. Recovery entry is delegated to STOCK LK.** `fastboot reboot recovery` → `cmd_reboot_wrapper`
+(arg "-recovery") → `cmd_oem_reboot_recovery("")` which (mt8516-common.h:33) calls **stock Amazon LK**
+at `FB_CMD_REBOOT_RECOVERY_FUNC_ADDR=0x41E1D601` to persist the recovery request and reboot. On the
+next boot, `boot_mode_select` detects it via `read_and_set_bootmode_from_message` (misc "boot-recovery"),
+the WDT_NONRST_RECOVERY flag, or RTC. We have NOT verified that stock 0x41E1D601 + detection actually
+set BOOTMODE_RECOVERY post-unlock — if it doesn't, get_boot_part returns the **active slot (boot_b)**,
+not swdl, and whatever is in boot_b runs instead.
+
+**3. lidar_defconfig does NOT enable CONFIG_RECOVERY_CMDLINE_PATCH.** So `handle_recovery_boot()`
+(flip verifiedbootstate green→orange) is not compiled/hooked for lidar — in recovery, adbd/fastbootd
+would see a locked state and refuse (no adb). That's a no-adb symptom, not a reset, but it matters
+once we DO boot a recovery ramdisk. cupcake/donut don't set it either, yet their TWRP works, so it's
+not the blocker — noting it for the adb-in-TWRP step.
+
+**4. "10 white" is Kaeru marker 9, not a kernel stage.** board-lidar.c `device_late_init()` lights
+`device_led_marker(9)` as its LAST act before stock LK loads+jumps the image. The ring stays at 9
+("~10") through the jump unless the booted image repaints it. So "hang at ~10 white" for a *stub*
+means only "Kaeru finished and jumped; nothing repainted after" — consistent with the image
+running-and-hanging OR the jump failing. It does NOT prove the jump failed.
+
+**Why 23n's "recovery jump is broken" is under-determined:** (a) cupcake's own TWRP resetting on lidar
+is EXPECTED (foreign native kernel for different hardware) — no evidence about the path; (b) the
+arm64/arm32 stubs may be garbage to lidar's CPU at entry regardless of path; (c) we never confirmed
+recovery mode was entered / swdl selected; (d) the only lidar-native known-good image (test14) was
+never placed in swdl and booted via recovery.
+
+**Decisive, non-destructive test (reframes the RE-vs-recovery-as-boot choice):** flash **test14** (the
+proven-good lidar kernel+test-ramdisk, boots fully on normal boot_b) to **swdl**, `fastboot reboot
+recovery`, watch the ring / adb.
+  - Ring climbs past 9 + adb (uid 2000) ⇒ recovery path is INTACT; the real problem is TWRP image
+    geometry (our lidar-twrp-prod: ramdisk@0x44000000, tags@0x4e000000) → rebuild TWRP around the
+    proven kernel with correct load addrs.
+  - ~2 s reset ⇒ recovery path genuinely broken ⇒ RE stock LK's recovery dispatch (0x41E1D601 +
+    boot-mode detection) / recovery-as-boot.
+Partitions swdl+boot_b are freely writable (no protected-partition go-ahead); `fastboot reboot
+recovery` is non-destructive. RESULT: pending user go-ahead + cold/warm boot.
+
+### Update 2026-12-23p — *** ROOT CAUSE FOUND: `fastboot reboot recovery` never enters recovery; Kaeru misc-detection WORKS ***
+
+Ran the test. THREE device experiments, all on test partitions (boot_b/swdl/misc), device stayed on
+the live function-verify-bypass expdb (a0d23eef):
+
+**(1) test14 → swdl, `fastboot reboot recovery`:** booted to adb (`G2A0U204945701JC recovery`,
+product:lidar). **No 2 s reset.** But boot_b also held test14, so ambiguous. `/proc/cmdline` (via root
+rsh) showed `...init=/init skip_initramfs root=/dev/dm-0 dm="system ... android-verity ..."
+slot_suffix=_b` — a **NORMAL slot-B boot** signature (skip_initramfs present, no androidboot.mode,
+no rdinit).
+
+**(2) ERASE swdl, `fastboot reboot recovery`:** still booted to adb (test14). An EMPTY swdl cannot
+boot — so the device did NOT select swdl; it normal-booted the active slot (boot_b). **DEFINITIVE:
+`fastboot reboot recovery` does NOT enter recovery mode on lidar.** It falls back to a normal boot of
+the active slot. This OVERTURNS 23n ("recovery hand-off never transfers control") — swdl was never
+even selected; there was nothing wrong with the load/jump because it never ran.
+
+**(3) Write `boot-recovery` into misc (p8, offset 0) from the root shell, repopulate swdl=test14
+(dd boot_b→swdl), PLAIN `adb reboot`:** booted to adb, and `/proc/cmdline` now reads
+`...init=/init root=/dev/dm-0 dm="system ..."` — **`skip_initramfs` is GONE** = a RECOVERY-boot
+cmdline (stock LK drops skip_initramfs for recovery; lidar is recovery-as-boot). misc read back
+**all-zero** afterwards — Kaeru's `set_bootmode_from_message` **consumed** the command. So Kaeru DID
+enter BOOTMODE_RECOVERY, `get_boot_part_hook` returned swdl, and swdl booted.
+
+**Conclusion / root cause:** Kaeru's recovery *detection* (`read_and_set_bootmode_from_message`
+reading misc "boot-recovery" in `boot_mode_select`, board-mt8516-common.c:413) works perfectly on
+lidar, and the swdl→recovery load+jump works (it's the same path as normal boot). The ONLY broken
+link is that `fastboot reboot recovery` → `cmd_reboot_wrapper` ("-recovery") → `cmd_oem_reboot_recovery`
+→ **stock LK `FB_CMD_REBOOT_RECOVERY_FUNC_ADDR=0x41E1D601` fails to persist the request into misc
+where Kaeru reads it** (wrong addr / wrong persistence format / no-op post-unlock). The sister
+(cupcake/donut) works because its stock reboot-recovery addr is correct for its LK; lidar's is not.
+
+**FIXES (two independent routes):**
+- *Works NOW, no Kaeru rebuild:* put TWRP in swdl, write misc "boot-recovery" (root `dd` to p8, or
+  host set_bcb.py over BootROM), plain reboot → recovery → TWRP loads from swdl. misc p8=mmcblk0p8,
+  swdl=mmcblk0p12, boot_b=mmcblk0p11; command[32] at misc offset 0; one-shot (Kaeru clears it).
+- *Permanent fix (sister-grounded):* patch Kaeru `cmd_reboot_wrapper` so the "-recovery" case calls
+  Kaeru's own `write_reboot_recovery()` (lib/bootloader_message.c:71) to write misc "boot-recovery",
+  instead of trusting stock LK 0x41E1D601. Closes the loop entirely inside Kaeru. Needs an expdb
+  reflash (user go-ahead per write). Could also just correct 0x41E1D601 if the addr is wrong, but the
+  misc-write approach is robust and addr-independent.
+
+Next: boot a real TWRP via the works-now route to confirm TWRP itself runs (then decide on the
+permanent Kaeru fix).
+
+### Update 2026-12-23q — TWRP userspace BOOTS via misc-recovery (our kernel + TWRP ramdisk); ~11 s reset remains
+
+Built **twrp-t14k.img** (scratchpad/twrprepack/): our PROVEN test14 kernel (MTK-wrapped `KERNEL`,
+11.3 MB) + the lidar TWRP ramdisk extracted from lidar-twrp-prod (gzip cpio, has /sbin/recovery,
+init.recovery.mt8167.rc, a lidar-specific etc/recovery.fstab referencing swdl/boot_a/b/system_a/b),
+repacked with mkbootimg at test14 geometry (kaddr 0x40080000, raddr 0x44000000, tags 0x4e000000, ps
+2048, cmdline `bootopt=64S3,32N2,64N2 androidboot.selinux=permissive buildvariant=eng`).
+
+Flashed twrp-t14k → swdl, wrote misc "boot-recovery" (root dd to p8), plain reboot. Host dmesg:
+preloader → **18d1:d001 "AEOLR" adb gadget UP for ~11 s** → reset → settles in Kaeru fastboot. So our
+kernel brings up TWRP's USB/adb (the ramdisk's `service recovery /sbin/recovery` ran far enough to
+configure the USB gadget — dmesg "USB configured" at ~7.8 s), then something reboots it at ~11 s and
+it lands in fastboot. ro.secure=0 / ro.debuggable=1 in the ramdisk, so adb needs no auth; the adb
+window is only ~3 s though, hard to catch.
+
+**Kernel question answered (NOT the blocker):** the exploit chain ships no kernel; the sister's
+twrp-cupcake.img bundles cupcake's NATIVE kernel (raw gzip 1f8b, 5.9 MB, tags 0x48000000).
+lidar-twrp-prod bundled an MTK-wrapped ~6.1 MB kernel (≈ lidar stock recovery kernel) that crashed
+almost instantly. OUR test14 kernel runs TWRP userspace 11 s — the best of the three. So lidar TWRP
+needs OUR kernel, not the sister's; the kernel is ours to rebuild (watchdog / recovery DTB / pstore).
+
+**~11 s reset — leading hypotheses (to confirm via recovery.log / last_kmsg):**
+1. MT8167 hardware watchdog (TOPRGU @0x10007000) not petted — test14's ramdisk stays up indefinitely
+   (nc root shell), so test14 keeps the WDT happy; TWRP may not. ~11 s is watchdog-timeout-like.
+2. TWRP /sbin/recovery exits: Kaeru CONSUMES misc "boot-recovery" in boot_mode_select BEFORE the
+   kernel runs, so TWRP sees an EMPTY misc command → tries interactive GUI → no framebuffer (headless
+   Echo) → exits → init reboots. (Check how sister cupcake, also screenless, drives TWRP — likely
+   adb/sideload-only, or a misc arg that survives.)
+3. A kernel feature TWRP needs but the test config lacks.
+
+**WDT-flag recovery route is UNRELIABLE:** writing WDT_NONRST_RECOVERY (bit1 @0x10007024) via
+`fastboot oem mem write 0x10007024 0x10000002` then `fastboot reboot` did NOT reliably enter recovery
+— the preloader appears to reset 0x10007024 to 0x10000000 on a clean reboot, so the flag is gone
+before Kaeru reads it (indistinguishable from Kaeru consuming it). Only the **misc "boot-recovery"**
+route reliably enters recovery. Catching the reset cause needs: a kernel with pstore/ramoops +
+console-ramoops (so last_kmsg survives the reset) OR a fast adb grab of /tmp/recovery.log inside the
+~3 s window.
+
+Device state after session: fastboot, swdl=twrp-t14k, boot_b=test14 (active slot b), misc=empty,
+expdb=a0d23eef (function verify bypass). twrp-t14k.img in scratchpad (not yet saved to artifacts).
+
+### Update 2026-12-23r — *** TWRP WORKS ON LIDAR *** (ramdisk was clobbering the kernel's reserved ramoops/ram_console)
+
+Pstore can't help (the preloader wipes DRAM on reset — a clean `adb reboot` loses the console marker,
+last_kmsg stays 70 B, pstore empty), but chasing that revealed the real bug via the LOAD ADDRESSES:
+
+**ROOT CAUSE of the ~11 s reset: the TWRP ramdisk overlapped the kernel's reserved memory.** The donut
+defconfig reserves ram_console @0x44400000 (0x10000) and pstore ramoops @0x44410000 (0xe0000). Our
+twrp-t14k put the ramdisk at raddr **0x44000000**; at 13.8 MB it runs to 0x44d39ca5 — covering ALL of
+ram_console + pstore. The bootloader drops the ramdisk blob straight onto those reserved regions, so
+ramoops/ram_console init corrupts (or is corrupted by) it → crash/reset at ~11 s, and inconsistent
+boots (sometimes USB came up, sometimes it crashed before USB). This ALSO explains the empty pstore.
+
+**FIX (sister-grounded, no kernel rebuild): move the ramdisk below 0x44400000.** The working sister
+cupcake TWRP loads its ramdisk at **0x43478000** — deliberately below the reserved region. Rebuilt
+**twrp-t14k-sgeo.img** (sha 0f302c16) = test14 kernel (MTK-wrapped, 11.3 MB) + cupcake's TWRP ramdisk,
+mkbootimg with `--ramdisk_offset 0x03478000` (raddr 0x43478000, ends 0x441b1ca5 — clear of
+ram_console/pstore), tags 0x4e000000, cmdline `bootopt=64S3,32N2,64N2 androidboot.selinux=permissive
+buildvariant=eng`. Flashed to swdl, wrote misc "boot-recovery" (root dd to p8), `adb reboot`.
+
+**RESULT: TWRP 3.7.0_9-0 boots and STAYS UP** (adb state `recovery` stable, no reset):
+  - `adb shell id` → **uid=0(root)** context u:r:su:s0 — full root TWRP shell.
+  - recovery.log: "Starting TWRP 3.7.0_9-0-662f2536", `TW_NO_SCREEN_UI := true`, "No screen, skipping
+    brightness detection" — this cupcake TWRP is built headless-aware, perfect for the screenless Echo.
+  - Partitions detected + mountable from the lidar fstab: /system_root (stock system, 1167 MB, 893 MB
+    used), /data (4717 MB), /cache, /persist, /boot, boot_a/b, system_a/b, expdb, lk_a/b visible under
+    /dev/block/by-name. Only /usb-otg unavailable (no OTG device — expected).
+  - `/sbin/twrp` openrecoveryscript CLI present — adb-driven install/backup/restore/sideload, exactly
+    what a headless recovery needs.
+
+Artifacts (in lidar-unlock-artifacts/): **twrp-t14k-sgeo.img** (the working image), twrp-t14k.img (pre-
+fix, overlaps reserved mem), twrp-t14k-sgeo-recovery.log (full boot log).
+
+**How to enter TWRP today** (until the permanent Kaeru fix): from a booted OS with root, write
+"boot-recovery" to misc (`dd` to mmcblk0p8 offset 0) or host set_bcb.py over BootROM, then reboot;
+Kaeru enters recovery and boots swdl. `fastboot reboot recovery` does NOT work on lidar (see 23p).
+
+**Remaining polish (not blockers):**
+1. Permanent recovery entry: patch Kaeru `cmd_reboot_wrapper` to call `write_reboot_recovery()` itself
+   so `fastboot reboot recovery` works (expdb reflash, user go-ahead). Addr-independent, sister-style.
+2. Exercise TWRP operations (adb sideload / backup / `twrp` CLI install) to confirm end-to-end.
+3. Optional: give lidar its own TWRP device tree/props (currently reports product "cupcake"); the
+   cupcake ramdisk already carries a lidar-correct fstab, so functionally fine.
+
+Device state after this update: in TWRP (recovery, root adb), swdl=twrp-t14k-sgeo, boot_b=test14
+(active slot b), misc=empty (consumed), expdb=a0d23eef.
