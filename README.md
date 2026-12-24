@@ -2,8 +2,11 @@
 
 Persistent bootloader unlock, unlocked `fastboot`, and **TWRP** for the **Amazon
 Echo Plus 2nd generation** (model **L9D29R**, codename **`lidar`**, MediaTek
-**MT8167B**). This is the groundwork for a LineageOS 18.1 (Android 11) port; the
-kernel is a separate repo and the OS build will be another.
+**MT8167B**). This is the groundwork for the LineageOS 18.1 (Android 11) port,
+which is released:
+**[lineageos-echo-plus-2-kiosk-satellite](https://github.com/TRusselo/lineageos-echo-plus-2-kiosk-satellite)**.
+The [kernel](https://github.com/TRusselo/echo-plus-2-lineageos-kernel) is a
+separate repo.
 
 > ⚠️ **This modifies bootloader-chain partitions and requires soldering to
 > internal test pads.** It can brick the device (recoverably, via BootROM). It is
@@ -23,7 +26,7 @@ and **[kamakiri](https://github.com/R0rt1z2/kamakiri)**. See [CREDITS.md](CREDIT
 | **TWRP 3.7.0** on `swdl` (root adb, all partitions mountable) | ✅ |
 | `fastboot reboot recovery` → TWRP (one command, permanent) | ✅ |
 | Custom kernel ([separate repo](https://github.com/TRusselo/echo-plus-2-lineageos-kernel), `v0.1.0`) | ✅ |
-| LineageOS OS port | ⬜ not started |
+| LineageOS 18.1 ([separate repo](https://github.com/TRusselo/lineageos-echo-plus-2-kiosk-satellite), [latest release](https://github.com/TRusselo/lineageos-echo-plus-2-kiosk-satellite/releases/latest)) | ✅ |
 
 Details: [docs/UNLOCK.md](docs/UNLOCK.md) and [docs/TWRP.md](docs/TWRP.md).
 
@@ -79,6 +82,8 @@ a guided procedure using the scripts in [`tools/`](tools/). Read
    ([docs/TWRP.md](docs/TWRP.md) §3), then
    [tools/flash_swdl_twrp.py](tools/flash_swdl_twrp.py). Enter it with
    `fastboot reboot recovery`.
+7. **Install LineageOS** from TWRP with the
+   [install steps](https://github.com/TRusselo/lineageos-echo-plus-2-kiosk-satellite/blob/main/docs/echo-plus-2nd-gen.md#installing).
 
 ## Repository map
 
