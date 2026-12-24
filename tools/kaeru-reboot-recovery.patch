@@ -1,0 +1,42 @@
+From 9bf8059c48088661aa033b51fbc58147654df95c Mon Sep 17 00:00:00 2001
+From: Tristyn Russelo <1154815+TRusselo@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 17:23:00 -0600
+Subject: [PATCH] lidar: make fastboot reboot recovery enter recovery via misc
+ BCB
+
+The stock LK cmd_oem_reboot_recovery (FB_CMD_REBOOT_RECOVERY @ 0x41E1D601)
+does not persist a recovery request that boot_mode_select reads back on
+lidar, so `fastboot reboot recovery` never entered recovery. Write the
+"boot-recovery" BCB command to misc ourselves via write_reboot_recovery()
+and plain-reboot; kaeru's own detection reads it on the next boot.
+Hardware-verified on lidar: fastboot reboot recovery -> TWRP 3.7.0.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+---
+ board/amazon/board-mt8516-common.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/board/amazon/board-mt8516-common.c b/board/amazon/board-mt8516-common.c
+index 8b3b36c..26d6bfa 100644
+--- a/board/amazon/board-mt8516-common.c
++++ b/board/amazon/board-mt8516-common.c
+@@ -226,7 +226,15 @@ static void cmd_reboot_wrapper(const char *arg, void *data, unsigned sz) {
+ #endif
+ 
+     if (arg && strcmp(arg, "-recovery") == 0) {
+-        cmd_oem_reboot_recovery("", data, sz);
++        // lidar: the stock LK cmd_oem_reboot_recovery (FB_CMD_REBOOT_RECOVERY
++        // at 0x41E1D601) does not persist a recovery request that kaeru's
++        // boot_mode_select reads back, so `fastboot reboot recovery` never
++        // enters recovery. Write the "boot-recovery" BCB command to misc
++        // ourselves (kaeru's own detection path reads this) and then do a
++        // plain reboot, rather than calling the stock function which may
++        // clobber misc.
++        write_reboot_recovery(true);
++        cmd_reboot("", data, sz);
+         return;
+     }
+ 
+-- 
+2.56.1
+

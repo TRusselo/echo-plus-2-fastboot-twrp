@@ -8,3 +8,6 @@ local/
 *.bin
 *.img
 *.zip
+
+# davidwatters' reference unlock kit (bundles Amazon firmware) — reference only
+echo-plus-2-unlock-main/

@@ -1736,7 +1736,7 @@ recovery` is non-destructive. RESULT: pending user go-ahead + cold/warm boot.
 Ran the test. THREE device experiments, all on test partitions (boot_b/swdl/misc), device stayed on
 the live function-verify-bypass expdb (a0d23eef):
 
-**(1) test14 → swdl, `fastboot reboot recovery`:** booted to adb (`G2A0U204945701JC recovery`,
+**(1) test14 → swdl, `fastboot reboot recovery`:** booted to adb (`<serial> recovery`,
 product:lidar). **No 2 s reset.** But boot_b also held test14, so ambiguous. `/proc/cmdline` (via root
 rsh) showed `...init=/init skip_initramfs root=/dev/dm-0 dm="system ... android-verity ..."
 slot_suffix=_b` — a **NORMAL slot-B boot** signature (skip_initramfs present, no androidboot.mode,
