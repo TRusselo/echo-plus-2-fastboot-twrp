@@ -6,7 +6,8 @@ Echo Plus 2nd generation** (model **L9D29R**, codename **`lidar`**, MediaTek
 which is released:
 **[lineageos-echo-plus-2-kiosk-satellite](https://github.com/TRusselo/lineageos-echo-plus-2-kiosk-satellite)**.
 The [kernel](https://github.com/TRusselo/echo-plus-2-lineageos-kernel) is a
-separate repo.
+separate repo, and so is the
+[Zigbee router plugin and radio firmware](https://github.com/TRusselo/echo-zigbee-router).
 
 > ⚠️ **This modifies bootloader-chain partitions and requires soldering to
 > internal test pads.** It can brick the device (recoverably, via BootROM). It is
@@ -27,6 +28,7 @@ and **[kamakiri](https://github.com/R0rt1z2/kamakiri)**. See [CREDITS.md](CREDIT
 | `fastboot reboot recovery` → TWRP (one command, permanent) | ✅ |
 | Custom kernel ([separate repo](https://github.com/TRusselo/echo-plus-2-lineageos-kernel), `v0.1.0`) | ✅ |
 | LineageOS 18.1 ([separate repo](https://github.com/TRusselo/lineageos-echo-plus-2-kiosk-satellite), [latest release](https://github.com/TRusselo/lineageos-echo-plus-2-kiosk-satellite/releases/latest)) | ✅ |
+| Zigbee radio as a router ([separate repo](https://github.com/TRusselo/echo-zigbee-router): plugin, firmware source and build script) | ✅ |
 
 Details: [docs/UNLOCK.md](docs/UNLOCK.md) and [docs/TWRP.md](docs/TWRP.md).
 

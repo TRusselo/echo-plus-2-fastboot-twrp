@@ -21,8 +21,14 @@ Related repos:
 1. **Kernel** (done, `v0.1.0`):
    [TRusselo/echo-plus-2-lineageos-kernel](https://github.com/TRusselo/echo-plus-2-lineageos-kernel)
    — builds the kernel in CI and publishes it.
-2. **OS** (not yet created): the LineageOS build, which will download the kernel
-   from the kernel repo's releases; most likely a fork of jxlarrea's repo.
+2. **OS** (released):
+   [TRusselo/lineageos-echo-plus-2-kiosk-satellite](https://github.com/TRusselo/lineageos-echo-plus-2-kiosk-satellite)
+   — the LineageOS build, which downloads the kernel from the kernel repo's
+   releases.
+3. **Zigbee router** (released):
+   [TRusselo/echo-zigbee-router](https://github.com/TRusselo/echo-zigbee-router)
+   — the Kiosk Satellite plugin that pairs the radio, and the source and build
+   script of the radio's firmware in `firmware/`.
 
 ## The device
 
@@ -32,7 +38,7 @@ Related repos:
   firmware). Bluetooth reaches Android through `/dev/stpbt`.
 - Zigbee: **EFR32** (Silicon Labs, Series 1) on UART `ttyMT2`, reset/clock as
   rfkill lines. Can be reflashed with standalone Zigbee router firmware (joins
-  Zigbee2MQTT).
+  Zigbee2MQTT), see the Zigbee router repo.
 - Audio: TLV320AIC3204 codec + amp (speaker and 3.5 mm line out), 4×
   TLV320AIC3101 for 7 microphones (TDM). Light ring IS31FL3236 (36 ch). Light
   sensor ams **TSL2540**. Buttons: Vol+, Vol−, Action, mute (hardware privacy
@@ -86,7 +92,7 @@ the stock slot; nothing persistent is written. The test ramdisk gives adb (uid
 - **Kernel:** ✅ `v0.1.0` (speaker, line out, 7 mics, buttons, Wi-Fi, Bluetooth,
   Zigbee router, TSL2540). Known follow-up: the sensor HAL expects
   `in_illuminance0_input`; the TSL2540 driver names it `in_illuminance_input`.
-- **OS:** ⬜ not started.
+- **OS:** ✅ released, see the OS repo.
 
 ## Rules and cautions
 
