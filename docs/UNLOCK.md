@@ -64,6 +64,32 @@ incl. a crash in `mdelay` from a 4-byte-past-prologue address); all were
 re-derived against `lk_a.bin` (loads at `0x41E00000`, code at file `0x200`). The
 corrected tables are in [`../archive/STATUS.md`](../archive/STATUS.md).
 
+## Connecting the Echo (USB test pads)
+
+The Echo has **no external USB data port**. Its USB lines come out on six
+contacts on the board, reachable without opening the case (check **model
+L9D29R** on the underside first):
+
+- `TM4` = USB **D+**
+- `TM5` = USB **D−**
+- `TM37` = **ground**
+
+Solder thin wires to these pads for a stable link, or hold pogo pins against them
+from outside. **Use solder paste so each joint stays balled on its own pad and
+does not bridge to the neighbouring contacts.** The pads sit close together —
+`TM4`/`TM5`/`TM37` are mixed in with `TM45`/`TM35`/`TM33` — so a solder bridge to
+the wrong pad is easy to make by accident; the paste keeps each blob surface-
+tensioned on its pad. **Power the Echo from its own supply and leave the USB +5 V
+(red) wire disconnected** — power it only from the wall, never over the USB wire.
+
+![Echo board test pads — TM4, TM5 and TM37 marked](physical-access.png)
+
+*The marked pads: green = `TM4` (D+), white = `TM5` (D−), black = `TM37` (ground).
+Wiring reference: [Tripton/echo-plus-2-root](https://github.com/Tripton/echo-plus-2-root#connect-the-echo)
+(Apache-2.0). A community
+[printable pogo-pin dock](https://makerworld.com/en/models/3614602-echo-plus-gen-2-programming-dock#profileId-4142861)
+also exists (untested — verify its fit and the contact mapping before connecting USB).*
+
 ## Flashing (summary — see [`../tools/README.md`](../tools/README.md))
 
 One BootROM session writes `boot0` (if not already the 2019 preloader), `tee1`,
