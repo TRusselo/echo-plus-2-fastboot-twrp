@@ -1,0 +1,87 @@
+From 27df686b5bee5db03c30817a23e493085002b56a Mon Sep 17 00:00:00 2001
+From: Tristyn Russelo <1154815+TRusselo@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 00:01:18 -0600
+Subject: [PATCH 3/3] =?UTF-8?q?lidar:=20fix=20all=20preloader=20addresses?=
+ =?UTF-8?q?=20=E2=80=94=20lidar=20is=20the=20cupcake=20build?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Re-derived PART_GET_ADDR (0x00213b28) and PART_LOAD_ADDR (0x00213d24) from the 2019 lidar preloader disassembly; they are byte-identical to cupcake.h, and MTEE_VERIFY_DECRYPT_ADDR already matched. The previous values were copied from donut.h (a different build). All addresses and patch targets are now taken from cupcake.h and verified against the lidar preloader.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ devices/lidar.c         | 16 +++++++---------
+ include/devices/lidar.h | 24 ++++++++++++------------
+ 2 files changed, 19 insertions(+), 21 deletions(-)
+
+diff --git a/devices/lidar.c b/devices/lidar.c
+index ca0674c..c33203d 100644
+--- a/devices/lidar.c
++++ b/devices/lidar.c
+@@ -7,18 +7,16 @@
+ void apply_patches(void)
+ {
+     // Ensure we can load unsigned DAs
+-    patch_ret(0x002180D8, 0);
++    patch_ret(0x00218578, 0);
++
++    // Do not override USB descriptors with the originals.
++    patch_word(0x00217B94, 0xBF00447D);
+ 
+     // Make sure the ARB check never runs.
+-    // NOTE: disabled for now -- the 0x20192C target was wrong (mid-function in
+-    // the lidar preloader) and the ARB check is not on the basic unlock path.
+-    // patch_ret(0x0020192C, 0);
++    patch_ret(0x0020192C, 0);
+ 
+-    // Replace the TEE image loader with our own.
+-    // NOTE: disabled for now -- the stock (signed) tee2 loads fine for the
+-    // basic unlock, and the 0x20DF88 target was wrong (a partition-header
+-    // parser, not the TEE loader).
+-    // patch_branch(0x0020DF88, bldr_load_tee_part);
++    // Replace the TEE image loader with our own
++    patch_branch(0x0020DF88, bldr_load_tee_part);
+ }
+ 
+ uint8_t usbdl_detect_key(void)
+diff --git a/include/devices/lidar.h b/include/devices/lidar.h
+index 81d29fd..b8a546f 100644
+--- a/include/devices/lidar.h
++++ b/include/devices/lidar.h
+@@ -10,20 +10,20 @@
+ 
+ #define LK_PART_NAME  "expdb"
+ 
+-#define BDEV_ADDR      0x00102A20
+-#define BDEV_LH_ADDR   0x00102188
+-#define BDEV_INIT_ADDR 0x00213F40
++#define BDEV_ADDR      0x00102A28
++#define BDEV_LH_ADDR   0x00102180
++#define BDEV_INIT_ADDR 0x0020EBB0
+ 
+-#define PART_GET_ADDR 0x00212E28
+-#define PART_LOAD_ADDR 0x00213024
++#define PART_GET_ADDR 0x00213b28
++#define PART_LOAD_ADDR 0x00213d24
+ 
+-#define BLDR_CMD_HANDLER_ADDR 0x0020DA81
++#define BLDR_CMD_HANDLER_ADDR 0x0020da80
+ 
+-#define TEE_SECMEM_SIZE_ADDR 0x0010952C
+-#define TEE_SET_ENTRY_ADDR   0x0021619C
++#define TEE_SECMEM_SIZE_ADDR 0x00109530
++#define TEE_SET_ENTRY_ADDR   0x00216634
+ 
+-#define MTEE_IMG_VFY_PUBK_ADDR 0x002224A0
+-#define MTEE_VERIFY_DECRYPT_ADDR 0x0021AEBC
++#define MTEE_IMG_VFY_PUBK_ADDR 0x002224a4
++#define MTEE_VERIFY_DECRYPT_ADDR 0x0021aebc
+ 
+-#define USB_HANDSHAKE_ADDR    0x0020DA18
+-#define USB_STRING_TABLE_ADDR 0x00109E24
++#define USB_HANDSHAKE_ADDR    0x0020d5a8
++#define USB_STRING_TABLE_ADDR 0x00109e28
+-- 
+2.98.0
+

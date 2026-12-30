@@ -1,0 +1,523 @@
+From cbd2180486f9e9fe2504af3b9de2f7c5857268a6 Mon Sep 17 00:00:00 2001
+From: Tristyn Russelo <1154815+TRusselo@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 22:44:07 -0600
+Subject: [PATCH 1/2] lidar: add Echo Plus 2nd gen board port
+
+Board, header, and defconfig for lidar (MT8516), with LED-ring boot markers and corrected LK function addresses.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Makefile                             |   2 +-
+ board/amazon/Kconfig                 |  14 ++
+ board/amazon/Makefile                |   1 +
+ board/amazon/board-lidar.c           | 223 +++++++++++++++++++++++++++
+ board/amazon/board-mt8516-common.c   |  10 ++
+ board/amazon/include/mt8516-common.h |   2 +
+ board/amazon/include/mt8516-lidar.h  |  71 +++++++++
+ configs/amazon/lidar_defconfig       |  34 ++++
+ include/board_ops.h                  |   4 +
+ main/main.c                          |   5 +
+ 10 files changed, 365 insertions(+), 1 deletion(-)
+ create mode 100644 board/amazon/board-lidar.c
+ create mode 100644 board/amazon/include/mt8516-lidar.h
+ create mode 100644 configs/amazon/lidar_defconfig
+
+diff --git a/Makefile b/Makefile
+index b9259ca..12d9ddc 100644
+--- a/Makefile
++++ b/Makefile
+@@ -216,7 +216,7 @@ KBUILD_CFLAGS += -DKAERU_VERSION=\"$(KAERU_VERSION)\" -DKAERU_DEBUG=$(KAERU_DEBU
+ KBUILD_CFLAGS += $(foreach var,$(filter CONFIG_%,$(.VARIABLES)),-D$(var)=$($(var)))
+ KBUILD_AFLAGS_KERNEL :=
+ KBUILD_CFLAGS_KERNEL :=
+-KBUILD_AFLAGS   := -D__ASSEMBLY__
++KBUILD_AFLAGS   := -D__ASSEMBLY__ -mthumb -mcpu=cortex-a15
+ 
+ export ARCH SRCARCH CONFIG_SHELL HOSTCC HOSTCFLAGS CROSS_COMPILE AS LD CC
+ export CPP AR NM STRIP OBJCOPY OBJDUMP
+diff --git a/board/amazon/Kconfig b/board/amazon/Kconfig
+index 540c50e..06809aa 100644
+--- a/board/amazon/Kconfig
++++ b/board/amazon/Kconfig
+@@ -135,6 +135,20 @@ config AMAZON_DONUT
+     help
+       Say Y if you want to include support for Echo Dot 3rd Generation
+ 
++config AMAZON_LIDAR
++    bool "Support Echo Plus 2nd Generation"
++    select AMAZON_MT8516_COMMON
++    default n
++    help
++      Say Y if you want to include support for Echo Plus 2nd Generation
++
++config LED_MARKER
++    bool "Enable LED-ring boot-progress markers (diagnostic)"
++    default n
++    help
++      Light N white LEDs as the bootloader progresses through boot stages.
++      Used to locate where LK hangs when there is no UART available.
++
+ config AMAZON_DOUGLAS
+     bool "Support Fire HD 8 (2017)"
+     default n
+diff --git a/board/amazon/Makefile b/board/amazon/Makefile
+index 91363d0..6c22f40 100644
+--- a/board/amazon/Makefile
++++ b/board/amazon/Makefile
+@@ -8,6 +8,7 @@ lib-$(CONFIG_AMAZON_MT8163_AB) += amazon/board-mt8163-echo.o
+ lib-$(CONFIG_AMAZON_MT8127_COMMON) += amazon/board-mt8127-common.o
+ lib-$(CONFIG_AMAZON_CUPCAKE) += amazon/board-cupcake.o
+ lib-$(CONFIG_AMAZON_DONUT) += amazon/board-donut.o
++lib-$(CONFIG_AMAZON_LIDAR) += amazon/board-lidar.o
+ lib-$(CONFIG_AMAZON_DOUGLAS) += amazon/board-douglas.o
+ lib-$(CONFIG_AMAZON_ROOK) += amazon/board-rook.o
+ lib-$(CONFIG_AMAZON_SUNSTONE) += amazon/board-sunstone.o
+diff --git a/board/amazon/board-lidar.c b/board/amazon/board-lidar.c
+new file mode 100644
+index 0000000..56378da
+--- /dev/null
++++ b/board/amazon/board-lidar.c
+@@ -0,0 +1,223 @@
++//
++// SPDX-FileCopyrightText: 2026 Ben Grisdale <bengris32@protonmail.ch>
++// SPDX-License-Identifier: AGPL-3.0-or-later
++//
++
++#include "include/mt8516-common.h"
++
++#define ISSI_REG_SHUTDOWN   0x00
++#define ISSI_REG_PWM(ch)    (0x01 + (ch))
++#define ISSI_REG_UPDATE     0x25
++
++#define LED_RING_COUNT      12
++#define LED_CHANNELS        (LED_RING_COUNT * 3)
++
++#define LED_R               0
++#define LED_G               1
++#define LED_B               2
++
++// The wheel is split into three linear ramps, hence 3 * 85.
++#define LED_WHEEL_MAX       255
++
++#define LED_BRIGHTNESS      0xFF
++#define LED_FRAME_MS        30
++#define LED_HUE_STEP        3
++
++// Which way the rainbow travels around the ring.
++#define LED_SWEEP_REVERSE   0
++
++#define GPIO_MODE_GPIO      0
++#define GPIO_DIR_IN         0
++#define GPIO_PULL_UP        1
++
++static volatile bool led_ring_animating;
++
++static inline int mt_get_gpio_in(uint32_t pin) {
++    return ((int (*)(uint32_t))(MT_GET_GPIO_IN_FUNC_ADDR|1))(pin);
++}
++
++static inline void mt_set_gpio_mode(uint32_t pin, uint32_t mode) {
++    ((void (*)(uint32_t, uint32_t))(MT_SET_GPIO_MODE_FUNC_ADDR|1))(pin, mode);
++}
++
++static inline void mt_set_gpio_dir(uint32_t pin, uint32_t dir) {
++    ((void (*)(uint32_t, uint32_t))(MT_SET_GPIO_DIR_FUNC_ADDR|1))(pin, dir);
++}
++
++static inline void mt_set_gpio_pull_enable(uint32_t pin, uint32_t enable) {
++    ((void (*)(uint32_t, uint32_t))(MT_SET_GPIO_PULL_EN_FUNC_ADDR|1))(pin, enable);
++}
++
++static inline void mt_set_gpio_pull_select(uint32_t pin, uint32_t select) {
++    ((void (*)(uint32_t, uint32_t))(MT_SET_GPIO_PULL_SEL_FUNC_ADDR|1))(pin, select);
++}
++
++static inline int issi_write(uint8_t reg, uint8_t val) {
++    return ((int (*)(uint8_t, uint8_t))(ISSI_WRITE_FUNC_ADDR|1))(reg, val);
++}
++
++static inline int issi_init(void) {
++    return ((int (*)(void))(ISSI_INIT_FUNC_ADDR|1))();
++}
++
++static inline void thread_sleep(unsigned long msecs) {
++    ((void (*)(unsigned long))(THREAD_SLEEP_FUNC_ADDR|1))(msecs);
++}
++
++static void led_ring_write(const uint8_t *frame) {
++    for (uint32_t ch = 0; ch < LED_CHANNELS; ch++)
++        issi_write(ISSI_REG_PWM(ch), (frame[ch] * LED_BRIGHTNESS) / 255);
++
++    issi_write(ISSI_REG_UPDATE, 0);
++}
++
++static void led_ring_off(void) {
++    for (uint32_t ch = 0; ch < LED_CHANNELS; ch++)
++        issi_write(ISSI_REG_PWM(ch), 0);
++
++    issi_write(ISSI_REG_UPDATE, 0);
++    issi_write(ISSI_REG_SHUTDOWN, 0);
++}
++
++static bool led_marker_inited;
++
++// Turn the first `n` LEDs white (rest off) to mark boot progress. With no UART
++// available, this is how we read LK's position: the number of lit LEDs counts
++// up through the boot stages, and the rainbow sweep means fastboot reached.
++void device_led_marker(int n) {
++    if (!led_marker_inited) {
++        if (issi_init()) {
++            printf("led_marker: issi_init failed\n");
++            return;
++        }
++        led_marker_inited = true;
++    }
++
++    if (n < 0)
++        n = 0;
++    if (n > LED_RING_COUNT)
++        n = LED_RING_COUNT;
++
++    uint8_t frame[LED_CHANNELS];
++    for (uint32_t led = 0; led < LED_RING_COUNT; led++) {
++        uint8_t *rgb = &frame[led * 3];
++        if (led < (uint32_t)n) {
++            rgb[LED_R] = 0xFF;
++            rgb[LED_G] = 0xFF;
++            rgb[LED_B] = 0xFF;
++        } else {
++            rgb[LED_R] = 0;
++            rgb[LED_G] = 0;
++            rgb[LED_B] = 0;
++        }
++    }
++
++    led_ring_write(frame);
++    printf("led_marker: %d\n", n);
++}
++
++static void hue_to_rgb(uint32_t hue, uint8_t *rgb) {
++    uint8_t ramp = (hue % 85) * 3;
++
++    if (hue < 85) {
++        rgb[LED_R] = 255 - ramp;
++        rgb[LED_G] = ramp;
++        rgb[LED_B] = 0;
++    } else if (hue < 170) {
++        rgb[LED_R] = 0;
++        rgb[LED_G] = 255 - ramp;
++        rgb[LED_B] = ramp;
++    } else {
++        rgb[LED_R] = ramp;
++        rgb[LED_G] = 0;
++        rgb[LED_B] = 255 - ramp;
++    }
++}
++
++static int led_ring_thread(void *arg) {
++    uint8_t frame[LED_CHANNELS];
++    uint32_t phase = 0;
++
++    int ret = issi_init();
++    if (ret) {
++        printf("Failed to set up the LED ring (%d)\n", ret);
++        return ret;
++    }
++
++    while (led_ring_animating) {
++        for (uint32_t led = 0; led < LED_RING_COUNT; led++) {
++            uint32_t hue = phase + (led * LED_WHEEL_MAX) / LED_RING_COUNT;
++            hue_to_rgb(hue % LED_WHEEL_MAX, &frame[led * 3]);
++        }
++
++        led_ring_write(frame);
++
++#if LED_SWEEP_REVERSE
++        phase = (phase + LED_HUE_STEP) % LED_WHEEL_MAX;
++#else
++        phase = (phase + LED_WHEEL_MAX - LED_HUE_STEP) % LED_WHEEL_MAX;
++#endif
++        thread_sleep(LED_FRAME_MS);
++    }
++
++    return 0;
++}
++
++void device_early_init(void) {
++    // LK paints the ring a solid colour every time it enters fastboot and on
++    // every command it processes, which would fight our animation.
++    FORCE_RETURN(ISSI_SET_STATE_FUNC_ADDR, 0);
++}
++
++static void volume_keys_init(void) {
++    static const uint32_t pins[] = { GPIO_KEY_VOLUME_UP, GPIO_KEY_VOLUME_DOWN };
++
++    for (uint32_t i = 0; i < ARRAY_SIZE(pins); i++) {
++        mt_set_gpio_mode(pins[i], GPIO_MODE_GPIO);
++        mt_set_gpio_dir(pins[i], GPIO_DIR_IN);
++        mt_set_gpio_pull_enable(pins[i], 1);
++        mt_set_gpio_pull_select(pins[i], GPIO_PULL_UP);
++    }
++
++    // Let the pull-ups drag the lines up before we sample them.
++    mdelay(5);
++}
++
++static inline bool key_pressed(uint32_t pin) {
++    // The buttons short to ground, so a low reads as held.
++    return mt_get_gpio_in(pin) == 0;
++}
++
++void device_boot_keys(bool *up, bool *down) {
++    volume_keys_init();
++
++    *up = key_pressed(GPIO_KEY_VOLUME_UP);
++    *down = key_pressed(GPIO_KEY_VOLUME_DOWN);
++
++    printf("Volume keys: up=%d down=%d\n", *up, *down);
++}
++
++void device_fastboot_init(void) {
++    led_ring_animating = true;
++
++    thread_t *thr = thread_create("led_ring", led_ring_thread, NULL,
++                                  LOW_PRIORITY, DEFAULT_STACK_SIZE);
++    if (thr)
++        thread_resume(thr);
++    else
++        led_ring_animating = false;
++}
++
++void device_late_init(void) {
++    // Marker 9: board_late_init completed (past cmdline_append).
++    device_led_marker(9);
++}
++
++void device_fastboot_cmd_reboot(const char *arg, void *data, unsigned sz) {
++    // Give the animation a frame to notice it's done before turning the ring
++    // off, otherwise it would just paint over us on its way out.
++    led_ring_animating = false;
++    mdelay(LED_FRAME_MS * 2);
++
++    led_ring_off();
++}
+\ No newline at end of file
+diff --git a/board/amazon/board-mt8516-common.c b/board/amazon/board-mt8516-common.c
+index dd2aaaa..8b3b36c 100644
+--- a/board/amazon/board-mt8516-common.c
++++ b/board/amazon/board-mt8516-common.c
+@@ -385,6 +385,7 @@ static void boot_mode_select(void) {
+     // about the return, but not calling this function could mess
+     // things up.
+     mtk_detect_pmic_just_rst();
++    device_led_marker(3); // past pmic_just_rst
+ 
+     // The preloader hands us its boot mode in the boot arg block LK keeps
+     // a pointer to. Act on it before anything else, forcing fastboot on a
+@@ -405,12 +406,14 @@ static void boot_mode_select(void) {
+         gd.reason = MODE_REASON_FACTORY;
+         return;
+     }
++    device_led_marker(4); // past preloader boot-arg dispatch
+ 
+     // Act on any boot command left in misc before anything else, so a
+     // key press can still override it below.
+     read_and_set_bootmode_from_message();
+     if (get_bootmode() != BOOTMODE_NORMAL)
+         gd.reason = MODE_REASON_MISC;
++    device_led_marker(5); // past misc boot-command handling
+ 
+     // Amazon removed the ability to enter fastboot / recovery mode with
+     // the volume keys, we restore that here. Require an exclusive hold so
+@@ -426,6 +429,7 @@ static void boot_mode_select(void) {
+         gd.reason = MODE_REASON_KEY;
+     }
+ #endif
++    device_led_marker(6); // past volume-key detection
+ 
+     // If our bootmode is STILL normal after all that, give a chance for
+     // RTC to select the boot mode, for compatibility with stock OS.
+@@ -465,6 +469,8 @@ static void boot_mode_select(void) {
+             gd.reason = MODE_REASON_IDME;
+         }
+     }
++
++    device_led_marker(7); // boot_mode_select complete
+ }
+ 
+ static void fastboot_init_hook(const char *) {
+@@ -574,9 +580,13 @@ void board_early_init(void) {
+ void board_late_init(void) {
+     printf("Entering late init for %s\n", BOARD_NAME);
+ 
++    device_led_marker(2); // board_late_init entry
++
+     boot_mode_select();
+     printf("Boot mode reason: %s\n", modereason2str(gd.reason));
+ 
++    device_led_marker(8); // boot_mode_select returned
++
+     // Disable dm-verity, we won't be needing it anymore :)
+     cmdline_append("androidboot.veritymode=disabled");
+ 
+diff --git a/board/amazon/include/mt8516-common.h b/board/amazon/include/mt8516-common.h
+index e360dd3..1c7e745 100644
+--- a/board/amazon/include/mt8516-common.h
++++ b/board/amazon/include/mt8516-common.h
+@@ -11,6 +11,8 @@
+ #include "mt8516-cupcake.h"
+ #elif defined(CONFIG_AMAZON_DONUT)
+ #include "mt8516-donut.h"
++#elif defined(CONFIG_AMAZON_LIDAR)
++#include "mt8516-lidar.h"
+ #else
+ #error "Invalid device selection"
+ #endif
+diff --git a/board/amazon/include/mt8516-lidar.h b/board/amazon/include/mt8516-lidar.h
+new file mode 100644
+index 0000000..2323fda
+--- /dev/null
++++ b/board/amazon/include/mt8516-lidar.h
+@@ -0,0 +1,71 @@
++//
++// SPDX-FileCopyrightText: 2026 Roger Ortiz <roger@r0rt1z2.com>
++//                         2026 Ben Grisdale <bengris32@protonmail.ch>
++// SPDX-License-Identifier: AGPL-3.0-or-later
++//
++
++#pragma once
++
++#define BOARD_NAME          "Echo Plus 2nd Generation"
++#define RECOVERY_PARTITION  "swdl"
++
++#define HAVE_EARLY_INIT
++#define HAVE_LATE_INIT
++#define HAVE_FASTBOOT_INIT
++#define HAVE_FASTBOOT_CMD_REBOOT
++#define HAVE_BOOT_KEYS
++
++/* Diagnostic: turn on n white LEDs (used to mark boot progress). */
++void device_led_marker(int n);
++
++#define GPIO_KEY_VOLUME_UP                7
++#define GPIO_KEY_VOLUME_DOWN              12
++#define GPIO_KEY_ACTION                   42
++
++#define MDELAY_FUNC_ADDR                  0x41E11650
++#define THREAD_SLEEP_FUNC_ADDR            0x41E1A384
++
++#define FB_CMD_FLASH_FUNC_ADDR            0x41E1E5B1
++#define FB_CMD_ERASE_FUNC_ADDR            0x41E1E6F9
++#define FB_CMD_REBOOT_FUNC_ADDR           0x41E1D725
++#define FB_CMD_REBOOT_RECOVERY_FUNC_ADDR  0x41E1D601
++
++#define FB_FLASH_CMD_REGISTER_CALLER      0x41E1D112
++#define FB_ERASE_CMD_REGISTER_CALLER      0x41E1D126
++#define FB_REBOOT_CMD_REGISTER_CALLER     0x41E1D150
++#define FB_REBOOT_BL_CMD_REGISTER_CALLER  0x41E1D164
++#define FB_SET_ACTIVE_CMD_REGISTER_CALLER 0x41E1D20E
++#define FB_IDME_CMD_REGISTER_CALLER       0x41E1C796
++
++#define FB_INIT_LOG_FUNC_CALLER_ADDR      0x41E1D06C
++
++#define GET_BOOT_PART_FUNC_ADDR           0x41E18638
++#define GET_BOOT_PART_FUNC_CALLER_ADDR    0x41E1C18E
++#define GET_ACTIVE_SLOT_FUNC_CALLER_ADDR  0x41E1C188
++
++#define MT_GET_GPIO_IN_FUNC_ADDR          0x41E0E222
++#define MT_SET_GPIO_DIR_FUNC_ADDR         0x41E0E1B2
++#define MT_SET_GPIO_PULL_EN_FUNC_ADDR     0x41E0E1CE
++#define MT_SET_GPIO_PULL_SEL_FUNC_ADDR    0x41E0E1EA
++#define MT_SET_GPIO_MODE_FUNC_ADDR        0x41E0E23C
++
++#define ISSI_WRITE_FUNC_ADDR              0x41E1A984
++#define ISSI_INIT_FUNC_ADDR               0x41E1A9E0
++#define ISSI_SET_STATE_FUNC_ADDR          0x41E1AAB0
++
++#define BOOTIMG_CMDLINE_PRINT_CALL_ADDR   0x41E1087E
++#define KERNEL_64BIT_FLAG_ADDR            0x41E3B340
++
++#define LK_BOOT_MODE_SELECT_CALL_ADDR     0x41E0F9C6
++#define MTK_DETECT_PMIC_JUST_RST_ADDR     0x41E1179C
++#define IDME_BOOT_MODE_FUNC_ADDR          0x41E0030C
++#define PMIC_READ_FUNC_ADDR               0x41E11E78
++#define PMIC_WRITE_FUNC_ADDR              0x41E11C3E
++#define RTC_WRITEIF_UNLOCK_FUNC_ADDR      0x41E11EAA
++#define RTC_WRITE_TRIGGER_FUNC_ADDR       0x41E11E90
++#define BOOT_ARG_PTR_ADDR                 0x41E3CBD0
++
++#define UNLOCK_CHECK_FUNC_ADDR            0x41E01968
++#define SELINUX_CMDLINE_FUNC_ADDR         0x41E1C0E8
++#define VERITY_CMDLINE_FUNC_ADDR          0x41E1D490
++#define CMDLINE_APPEND_FUNC_ADDR          0x41E1AC98
+diff --git a/configs/amazon/lidar_defconfig b/configs/amazon/lidar_defconfig
+new file mode 100644
+index 0000000..4064fc1
+--- /dev/null
++++ b/configs/amazon/lidar_defconfig
+@@ -0,0 +1,34 @@
++CONFIG_MEDIATEK_MT8516=y
++CONFIG_AMAZON_LIDAR=y
++CONFIG_THREAD_SUPPORT=y
++CONFIG_THREAD_CREATE_ADDRESS=0x41E1A0C0
++CONFIG_THREAD_RESUME_ADDRESS=0x41E1A244
++CONFIG_FASTBOOT_CMDLIST_ADDRESS=0x41E47034
++CONFIG_FASTBOOT_FAIL_ADDRESS=0x41E1CDF0
++CONFIG_FASTBOOT_INFO_ADDRESS=0x41E1CDB4
++CONFIG_FASTBOOT_OKAY_ADDRESS=0x41E1CF9C
++CONFIG_FASTBOOT_PUBLISH_ADDRESS=0x41E1CC4C
++CONFIG_FASTBOOT_REGISTER_ADDRESS=0x41E1CBBC
++CONFIG_BOOTLOADER_BASE=0x41E00000
++CONFIG_BOOTLOADER_SIZE=0x33D38
++CONFIG_BOOTMODE_ADDRESS=0x41E3926C
++CONFIG_PLATFORM_INIT_CALLER=0x41E19EE2
++CONFIG_PLATFORM_INIT_ADDRESS=0x41E0F908
++CONFIG_APP_ADDRESS=0x41E1C75C
++CONFIG_MTK_DETECT_KEY_ADDRESS=0x41E11734
++CONFIG_VIDEO_PRINTF_ADDRESS=0x41E1EE1C
++# CONFIG_LK_LOG_STORE is not set
++CONFIG_LK_SIGNATURE_SIZE=0x104
++CONFIG_USE_MT_PART_API=y
++CONFIG_BOOTLOADER_PARTITION_NAME="expdb"
++CONFIG_INIT_STORAGE_CALLER=0x41E0F940
++CONFIG_INIT_STORAGE_ADDRESS=0x41E17B1C
++CONFIG_MALLOC_ADDRESS=0x41E1F20C
++CONFIG_DPRINTF_ADDRESS=0x41E1E820
++CONFIG_FREE_ADDRESS=0x41E1EAF0
++CONFIG_MT_PART_GET_DEVICE_ADDRESS=0x41E18E84
++CONFIG_MT_PART_GET_PARTITION_ADDRESS=0x41E138C8
++CONFIG_STORAGE_SUPPORT=y
++CONFIG_IDMELIB_SUPPORT=y
++CONFIG_BOOTLOADER_MESSAGE_SUPPORT=y
++CONFIG_LED_MARKER=y
+diff --git a/include/board_ops.h b/include/board_ops.h
+index 172a045..0adcd8c 100644
+--- a/include/board_ops.h
++++ b/include/board_ops.h
+@@ -49,3 +49,7 @@
+ 
+ void board_early_init(void);
+ void board_late_init(void);
++
++#ifdef CONFIG_LED_MARKER
++void device_led_marker(int n);
++#endif
+diff --git a/main/main.c b/main/main.c
+index 06a2719..fb18062 100644
+--- a/main/main.c
++++ b/main/main.c
+@@ -10,6 +10,11 @@
+ uint32_t kaeru_reloc_delta;
+ 
+ void kaeru_late_init(void) {
++#ifdef CONFIG_LED_MARKER
++    // Marker 1: kaeru_late_init reached (earliest point the ring's I2C is up).
++    device_led_marker(1);
++#endif
++
+     OPTIONAL_INIT(framebuffer_init);
+     OPTIONAL_INIT(storage_init);
+ 
+-- 
+2.98.0
+

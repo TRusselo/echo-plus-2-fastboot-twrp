@@ -1,0 +1,28 @@
+From 4c55aea11d1b60c9959ce26d463073ba08df7316 Mon Sep 17 00:00:00 2001
+From: Tristyn Russelo <1154815+TRusselo@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 22:57:10 -0600
+Subject: [PATCH 2/3] lidar: set LK_PART_NAME to expdb (reopen the tee1 gate)
+
+The diagnostic placeholder "nonexistent_diag" made Koboreru enter USBDL instead of loading Kaeru. Switching to expdb restores the intended load path. NOTE: part_get/part_load/boot_device_init addresses in this header are still wrong and must be re-derived (see TEE1-AUDIT.md) before this boots.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/devices/lidar.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/include/devices/lidar.h b/include/devices/lidar.h
+index 3d9fb3c..81d29fd 100644
+--- a/include/devices/lidar.h
++++ b/include/devices/lidar.h
+@@ -8,7 +8,7 @@
+ #define SRAM_DBUF_PTR 0x00102994
+ #define DRAM_BUF      0x42000000
+ 
+-#define LK_PART_NAME  "nonexistent_diag"
++#define LK_PART_NAME  "expdb"
+ 
+ #define BDEV_ADDR      0x00102A20
+ #define BDEV_LH_ADDR   0x00102188
+-- 
+2.98.0
+
