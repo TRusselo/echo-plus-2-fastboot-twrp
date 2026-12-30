@@ -73,6 +73,35 @@ python3 create_tee_image.py tees/tee_lidar.img build/lidar/payload.bin \
 your own.) `LK_PART_NAME "expdb"` lives in `include/devices/lidar.h` (patch
 `0002`); the cupcake preloader addresses are in `0003`.
 
+### Donor caveat: some `tee1` dumps GFH-name the TEE sub-image `lk`, not `tee`
+
+Reported by [kb0106xbox1-rgb](https://github.com/kb0106xbox1-rgb) on a 2019-preloader
+unit (issue #2): `create_tee_image.py` can abort with
+`ValueError: Donor TEE image must contain both 'ATF' and 'TEE' partitions` even
+with a correct donor from the unit's own `tee1`. The donor is valid — it just
+labels its two GFH sub-images `atf` + **`lk`** rather than `atf` + `tee`, so
+`find_partition(img, "tee")` returns `None`. The GFH name is only a build-time
+lookup key; it does not change what the preloader loads, so either fix is safe:
+
+- **Patch the lookup** (run upstream otherwise unmodified):
+  `tee = find_partition(img, "tee") or find_partition(img, "lk")`.
+- **Or rename the donor's GFH name field** to `tee\0` (locate the second GFH's
+  name field — magic `88 16 88 58` — in *your own* donor; do **not** hardcode an
+  offset, it is unit-specific).
+
+Sanity check after either fix (unchanged crafted-TEE size, minimal sector delta
+overlaid on stock `tee1`):
+
+```python
+import create_tee_image as c
+img = c.MtkImage("tees/tee_lidar.img")
+print(c.find_partition(img, "atf") is not None, c.find_partition(img, "tee") is not None)
+```
+
+(The `atf` sub-image size can vary by a sector between units — genuine per-unit ATF
+variance; `create_tee_image` passes ATF through unchanged, so that is not a build
+problem.)
+
 ## ⚠️ Addresses are revision-specific — verify against *your* `lk_a`
 
 Every `0x41Exxxxx` in `mt8516-lidar.h` **and** `lidar_defconfig`, and every
