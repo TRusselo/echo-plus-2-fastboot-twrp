@@ -19,11 +19,23 @@ The full recipe for each is public in [`../../docs/TWRP.md`](../../docs/TWRP.md)
 and the source series in [`../kaeru-lidar-port/`](../kaeru-lidar-port/) — these
 binaries are a convenience, not a new disclosure.
 
-> **Same-firmware caveat applies.** The Kaeru binary patches are at LK addresses
-> reverse-engineered from a **2019-preloader cupcake `lk_a`** (`ab0869c0…`). If
-> your unit is a different revision (2023-06 `254c9372`, 2023-11 `d5c5192e`), these
-> offsets will land on the wrong instructions — rebuild from source against your
-> own `lk_a` (see `../kaeru-lidar-port/` + the offsets in `docs/TWRP.md`).
+> **The prebuilt Kaeru is a convenience; the per-unit from-source build is the
+> safe path.** A Kaeru image *is the LK that runs from `expdb`* — it is this
+> reference unit's own `lk_a` with the four patches baked in. The patch addresses
+> are reverse-engineered from a **2019-preloader cupcake `lk_a`** (`ab0869c0…`);
+> on a different revision (2023-06 `254c9372`, 2023-11 `d5c5192e`) they land on the
+> wrong instructions entirely.
+>
+> Even **between two same-revision 2019 `ab0869c0` units**, the LK body differs:
+> a builder in [issue #2](https://github.com/TRusselo/echo-plus-2-fastboot-twrp/issues/2)
+> diffed this binary against their own `lk_a` and found the four patch sites matched
+> exactly but there were **3 extra 2-byte deltas in the LK header** (vaddr
+> `0x41E00078`, `0x128`, `0x12C`) — genuine unit-to-unit `lk_a` differences, not
+> patch bytes. Flashing this image to their `expdb` would therefore run *this*
+> unit's LK on *their* hardware. The safe path is to **rebuild the vskip Kaeru from
+> your own rainbow-proven `lk_a`** + the same four patches (source:
+> `../kaeru-lidar-port/`; offsets: `docs/TWRP.md` §1–§4). Use the prebuilt only to
+> smoke-test, and keep a stock-verify rollback ready.
 
 ## `lidar-kaeru-vskip-rebootfix.bin` — the `expdb` Kaeru
 

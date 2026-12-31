@@ -88,7 +88,9 @@ tensioned on its pad. **Power the Echo from its own supply and leave the USB +5 
 Wiring reference: [Tripton/echo-plus-2-root](https://github.com/Tripton/echo-plus-2-root#connect-the-echo)
 (Apache-2.0). A community
 [printable pogo-pin dock](https://makerworld.com/en/models/3614602-echo-plus-gen-2-programming-dock#profileId-4142861)
-also exists (untested — verify its fit and the contact mapping before connecting USB).*
+also exists — a builder in [issue #2](https://github.com/TRusselo/echo-plus-2-fastboot-twrp/issues/2)
+field-confirmed it makes catching the BROM window much easier. Still verify the
+contact mapping before connecting USB, and keep the USB +5 V (red) wire out.*
 
 ## Flashing (summary — see [`../tools/README.md`](../tools/README.md))
 

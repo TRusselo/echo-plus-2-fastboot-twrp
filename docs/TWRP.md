@@ -65,6 +65,27 @@ Result: TWRP 3.7.0_9-0, root adb (uid 0), headless-aware, all lidar partitions
 mountable, `twrp` CLI works. (It reports `product cupcake` from the borrowed
 ramdisk — cosmetic.)
 
+### BROM-free route (once the gate patch is live)
+
+You do **not** need a second BootROM session to get TWRP on. With the lock-gate
+removal (§1) already in the running Kaeru, flash it straight over fastboot:
+
+```sh
+fastboot flash recovery twrp-lidar.img     # writes swdl, OKAY
+fastboot reboot recovery                   # §4 patch → boots TWRP first try
+```
+
+Two warnings here are **benign** — Kaeru's fastboot does not implement `fetch` /
+`partition-size`, so the host's pre-flash probes no-op; it just writes the raw
+image:
+
+- `FAILED (remote: 'unknown command')` on `fetch:super` — ignored.
+- `Skip writing AVB footer` (no `partition-size`) — expected; the image is raw.
+
+Confirmed BROM-free end to end by a builder in
+[issue #2](https://github.com/TRusselo/echo-plus-2-fastboot-twrp/issues/2) — much
+smoother than the BootROM `swdl` route.
+
 ## 4. `fastboot reboot recovery` → recovery (permanent fix)
 
 On lidar the stock LK `cmd_oem_reboot_recovery` (`0x41E1D601`) does **not**
@@ -94,3 +115,11 @@ fix, or over BootROM), write the `misc` BCB command field directly with
 
 From a running root shell you can do the same with a 15-byte `dd` to the `misc`
 by-name block (sector 0, offset 0).
+
+## Host tooling
+
+Getting TWRP on needs only `fastboot`, but **using** it to flash a ROM needs
+`adb` (`adb push <zip>` → `twrp install`). A fresh or headless flashing host often
+ships `fastboot` without `adb` — grab Google's platform-tools and make sure both
+are on `PATH` before you start the ROM install (noted by a builder in
+[issue #2](https://github.com/TRusselo/echo-plus-2-fastboot-twrp/issues/2)).
